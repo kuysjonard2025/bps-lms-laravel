@@ -6,6 +6,7 @@ use App\Livewire\Helpers\SanitizesInputs;
 use App\Livewire\Traits\LogsActivity;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -20,6 +21,42 @@ class DatabaseBackups extends Component
     use SanitizesInputs;
 
     public bool $isCreatingBackup = false;
+
+    private function authorizeBackupAccess(): bool
+    {
+        $user = Auth::user();
+
+        if (! Auth::check() || ! $user) {
+            $message = 'Authentication required. Please sign in to manage database backups.';
+            session()->flash('error', $message);
+            $this->dispatch('toast', message: $message, type: 'error');
+
+            return false;
+        }
+
+        if (method_exists($user, 'hasAnyRole')) {
+            $allowed = (bool) $user->hasAnyRole(['admin', 'super-admin', 'librarian']);
+        } elseif (method_exists($user, 'hasRole')) {
+            $allowed = (bool) ($user->hasRole('admin') || $user->hasRole('super-admin') || $user->hasRole('librarian'));
+        } else {
+            $role = strtolower((string) ($user->role ?? ''));
+            $allowed = in_array($role, ['admin', 'super-admin', 'librarian'], true);
+        }
+
+        if (! $allowed) {
+            Log::warning('Unauthorized database backup action attempt.', [
+                'user_id' => Auth::id(),
+            ]);
+
+            $message = 'You do not have permission to manage database backups.';
+            session()->flash('error', $message);
+            $this->dispatch('toast', message: $message, type: 'error');
+
+            return false;
+        }
+
+        return true;
+    }
 
     private function resolveBackupDisk(): FilesystemAdapter
     {
@@ -87,6 +124,10 @@ class DatabaseBackups extends Component
 
     public function createBackup(): void
     {
+        if (! $this->authorizeBackupAccess()) {
+            return;
+        }
+
         $this->isCreatingBackup = true;
 
         try {
@@ -99,23 +140,31 @@ class DatabaseBackups extends Component
             $hasError = $exitCode !== 0
                 || str_contains($lower, 'backup failed')
                 || str_contains($lower, 'exception')
-                || str_contains($lower, 'error:');
+                || str_contains($lower, 'error:')
+                || str_contains($lower, 'cannot find the path specified');
 
             if ($hasError) {
+                $dumpBinaryPath = config('database.connections.pgsql.dump.dump_binary_path');
+
                 Log::error('Spatie backup:run failed', [
-                    'exit_code' => $exitCode,
-                    'output'    => $output,
+                    'exit_code'        => $exitCode,
+                    'output'           => $output,
+                    'dump_binary_path' => $dumpBinaryPath,
+                    'user_id'          => Auth::id(),
                 ]);
 
-                $message = 'Backup failed on server. Check dump client (pg_dump/mysqldump), DB_DUMP_BINARY_PATH, and storage permissions.';
+                $message = 'Backup failed on server. Check dump client (pg_dump/mysqldump), dump_binary_path/PGSQL_DUMP_PATH, and storage permissions.';
                 session()->flash('error', $message);
                 $this->dispatch('toast', message: $message, type: 'error');
             } else {
                 LogsActivity::logCustomActivity(
                     logName: 'backup',
                     event: 'created',
-                    description: 'Generated a manual database backup archive',
-                    properties: ['type' => 'manual_db_backup']
+                    description: 'generated a manual database backup archive',
+                    properties: [
+                        'type'    => 'manual_db_backup',
+                        'user_id' => Auth::id(),
+                    ]
                 );
 
                 $message = 'Database backup created successfully.';
@@ -125,6 +174,7 @@ class DatabaseBackups extends Component
         } catch (Throwable $e) {
             Log::error('Exception during createBackup: ' . $e->getMessage(), [
                 'exception' => $e,
+                'user_id'   => Auth::id(),
             ]);
 
             $message = 'Backup failed due to a server error. Check server logs.';
@@ -137,6 +187,10 @@ class DatabaseBackups extends Component
 
     public function downloadBackup(string $fileName)
     {
+        if (! $this->authorizeBackupAccess()) {
+            return null;
+        }
+
         try {
             $this->validateFileName($fileName);
 
@@ -162,8 +216,11 @@ class DatabaseBackups extends Component
                 LogsActivity::logCustomActivity(
                     logName: 'backup',
                     event: 'downloaded',
-                    description: 'Downloaded database backup archive: ' . basename($fileName),
-                    properties: ['file' => $fileName]
+                    description: 'downloaded database backup archive: ' . strtolower(basename($fileName)),
+                    properties: [
+                        'file'    => strtolower($fileName),
+                        'user_id' => Auth::id(),
+                    ]
                 );
             } catch (Throwable $logError) {
                 Log::warning('Failed to record backup download activity log: ' . $logError->getMessage());
@@ -171,7 +228,10 @@ class DatabaseBackups extends Component
 
             return $disk->download($fileName);
         } catch (Throwable $e) {
-            Log::error('Error downloading backup archive: ' . $e->getMessage());
+            Log::error('Error downloading backup archive: ' . $e->getMessage(), [
+                'user_id' => Auth::id(),
+            ]);
+
             $message = 'Unable to download backup archive.';
             session()->flash('error', $message);
             $this->dispatch('toast', message: $message, type: 'error');
@@ -182,6 +242,10 @@ class DatabaseBackups extends Component
 
     public function deleteBackup(string $fileName): void
     {
+        if (! $this->authorizeBackupAccess()) {
+            return;
+        }
+
         try {
             $this->validateFileName($fileName);
 
@@ -217,8 +281,11 @@ class DatabaseBackups extends Component
                 LogsActivity::logCustomActivity(
                     logName: 'backup',
                     event: 'deleted',
-                    description: 'Deleted database backup archive: ' . basename($fileName),
-                    properties: ['file' => $fileName]
+                    description: 'deleted database backup archive: ' . strtolower(basename($fileName)),
+                    properties: [
+                        'file'    => strtolower($fileName),
+                        'user_id' => Auth::id(),
+                    ]
                 );
             } catch (Throwable $logError) {
                 Log::warning('Failed to record backup deletion activity log: ' . $logError->getMessage());
@@ -228,7 +295,10 @@ class DatabaseBackups extends Component
             session()->flash('success', $message);
             $this->dispatch('toast', message: $message, type: 'success');
         } catch (Throwable $e) {
-            Log::error('Error deleting backup archive: ' . $e->getMessage());
+            Log::error('Error deleting backup archive: ' . $e->getMessage(), [
+                'user_id' => Auth::id(),
+            ]);
+
             $message = 'Unable to delete backup archive.';
             session()->flash('error', $message);
             $this->dispatch('toast', message: $message, type: 'error');
@@ -247,6 +317,13 @@ class DatabaseBackups extends Component
         ];
 
         try {
+            if (! Auth::check()) {
+                return view('livewire.database-backups', [
+                    'backups' => $backups,
+                    'stats'   => $stats,
+                ]);
+            }
+
             $disk = $this->resolveBackupDisk();
 
             $files = collect($disk->allFiles())

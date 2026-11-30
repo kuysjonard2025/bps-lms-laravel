@@ -108,7 +108,8 @@ return [
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
             'dump' => [
-                'dump_binary_path' => env('DB_DUMP_BINARY_PATH', ''),
+                'dump_binary_path' => env('DB_DUMP_BINARY_PATH', env('PGSQL_DUMP_PATH')),
+                'use_single_transaction' => true,
                 'timeout' => 60 * 5,
             ],
         ],
