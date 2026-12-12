@@ -5,6 +5,7 @@
 @source "../**/*.blade.php";
 @source "../**/*.js";
 @source "../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php";
+@source "../../vendor/livewire/livewire/src/Features/SupportPagination/views/*.blade.php";
 
 @theme {
 	--font-sans:

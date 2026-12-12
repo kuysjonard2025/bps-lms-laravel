@@ -1,4 +1,4 @@
-<?php
+<?php // app/Providers/AppServiceProvider.php
 
 namespace App\Providers;
 
@@ -8,14 +8,13 @@ use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
-use Livewire\Livewire;
-use App\Livewire\Imports\Catalogs\CatalogsImportTemplateAction;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -33,16 +32,17 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+        Paginator::useTailwind();
 
         if ($this->app->environment('production')) {
             URL::forceScheme('https');
         }
 
         // Successful Login
-        Event::listen(Login::class, function (Login $event) {
+        Event::listen(Login::class, function (Login $event): void {
             AuthLog::create([
                 'user_id'    => $event->user->id,
-                'email'      => $event->user->email ?? $event->user->username ?? 'N/A',
+                'email'      => $event->user->email ?? $event->user->username ?? 'n/a',
                 'event'      => 'login_success',
                 'ip_address' => request()->ip(),
                 'user_agent' => request()->userAgent(),
@@ -52,14 +52,14 @@ class AppServiceProvider extends ServiceProvider
         });
 
         // Failed Login Attempt
-        Event::listen(Failed::class, function (Failed $event) {
+        Event::listen(Failed::class, function (Failed $event): void {
             AuthLog::create([
                 'user_id'    => $event->user?->id,
                 'email'      => $event->credentials['email']
                     ?? $event->credentials['username']
                     ?? $event->user?->email
                     ?? $event->user?->username
-                    ?? 'Unknown',
+                    ?? 'unknown',
                 'event'      => 'login_failed',
                 'ip_address' => request()->ip(),
                 'user_agent' => request()->userAgent(),
@@ -70,11 +70,11 @@ class AppServiceProvider extends ServiceProvider
         });
 
         // Logout
-        Event::listen(Logout::class, function (Logout $event) {
+        Event::listen(Logout::class, function (Logout $event): void {
             if ($event->user) {
                 AuthLog::create([
                     'user_id'    => $event->user->id,
-                    'email'      => $event->user->email ?? $event->user->username ?? 'N/A',
+                    'email'      => $event->user->email ?? $event->user->username ?? 'n/a',
                     'event'      => 'logout',
                     'ip_address' => request()->ip(),
                     'user_agent' => request()->userAgent(),
@@ -85,14 +85,14 @@ class AppServiceProvider extends ServiceProvider
         });
 
         // Lockout (Too many failed attempts)
-        Event::listen(Lockout::class, function (Lockout $event) {
+        Event::listen(Lockout::class, function (Lockout $event): void {
             $identifier = request()->input('email')
                 ?? request()->input('username')
                 ?? request()->input('components.0.snapshot.data.umail')
                 ?? request()->input('components.0.snapshot.data.username')
                 ?? request()->input('serverMemo.data.umail')
                 ?? request()->input('serverMemo.data.username')
-                ?? 'Unknown';
+                ?? 'unknown';
 
             AuthLog::create([
                 'email'      => $identifier,
