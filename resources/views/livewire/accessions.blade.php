@@ -148,130 +148,164 @@
         </div>
     </section>
 
-    {{-- Data Table --}}
-    <div class="overflow-x-auto border border-surface-border rounded-2xl shadow-2xs bg-surface-card">
-        <table class="min-w-full text-left text-xs text-content-body">
-            <thead class="bg-surface-canvas text-content-muted uppercase tracking-wider text-[11px] border-b border-surface-border">
-                <tr>
-                    <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Accession #</th>
-                    <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">ISBN/ISSN</th>
-                    <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Title</th>
-                    <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Author</th>
-                    <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Publisher</th>
-                    <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Gen Reference</th>
-                    <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Asset Type</th>
-                    <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Call Number</th>
-                    <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">ACQ Ref</th>
-                    <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Vendor</th>
-                    <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Condition</th>
-                    <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Status</th>
-                    <th scope="col" class="px-3 sm:px-4 py-3 font-semibold text-right whitespace-nowrap">Actions</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-surface-border/70 bg-surface-card">
-                @forelse($accessions as $item)
-                    <tr wire:key="accession-row-{{ $item->id }}" class="hover:bg-surface-canvas/70 transition-colors">
-                        <!-- 1. Accession # -->
-                        <td class="px-3 sm:px-4 py-3 whitespace-nowrap font-mono font-bold text-brand-primary uppercase">
-                            {{ $item->accession_number }}
-                        </td>
+    {{-- Data Table & Pagination Container --}}
+    <div class="bg-surface-card border border-surface-border rounded-2xl shadow-2xs">
+        <div wire:loading.flex wire:target="search,statusFilter,perPage,previousPage,nextPage,gotoPage" class="items-center justify-center gap-2 py-2.5 text-xs font-medium text-brand-primary bg-brand-tint-light border-b border-surface-border rounded-t-2xl">
+            <span>Updating accession list...</span>
+        </div>
 
-                        <!-- 2. ISBN/ISSN -->
-                        <td class="px-3 sm:px-4 py-3 whitespace-nowrap font-mono text-content-body">
-                            {{ $item->acquisition->catalog->isbn_issn ?? 'N/A' }}
-                        </td>
-
-                        <!-- 3. Title -->
-                        <td class="px-3 sm:px-4 py-3 whitespace-nowrap font-semibold text-content-heading">
-                            {{ isset($item->acquisition->catalog->title) ? Str::title($item->acquisition->catalog->title) : '—' }}
-                        </td>
-
-                        <!-- 4. Author -->
-                        <td class="px-3 sm:px-4 py-3 whitespace-nowrap text-content-heading">
-                            {{ isset($item->acquisition->catalog->author->name) ? Str::title($item->acquisition->catalog->author->name) : 'N/A' }}
-                        </td>
-
-                        <!-- 5. Publisher -->
-                        <td class="px-3 sm:px-4 py-3 whitespace-nowrap text-content-body">
-                            {{ isset($item->acquisition->catalog->publisher->name) ? Str::title($item->acquisition->catalog->publisher->name) : 'N/A' }}
-                        </td>
-
-                        <!-- 6. Gen Reference -->
-                        <td class="px-3 sm:px-4 py-3 whitespace-nowrap text-content-body">
-                            {{ isset($item->acquisition->catalog->generalReference->name) ? Str::title($item->acquisition->catalog->generalReference->name) : 'N/A' }}
-                        </td>
-
-                        <!-- 7. Asset Type -->
-                        <td class="px-3 sm:px-4 py-3 whitespace-nowrap text-content-body">
-                            {{ isset($item->acquisition->catalog->assetType->name) ? Str::title($item->acquisition->catalog->assetType->name) : 'N/A' }}
-                        </td>
-
-                        <!-- 8. Call Number -->
-                        <td class="px-3 sm:px-4 py-3 whitespace-nowrap font-mono text-brand-primary font-semibold uppercase">
-                            {{ $item->acquisition->catalog->call_number ?? 'N/A' }}
-                        </td>
-
-                        <!-- 9. ACQ Ref -->
-                        <td class="px-3 sm:px-4 py-3 whitespace-nowrap font-mono text-content-body uppercase">
-                            {{ $item->acquisition->acquisition_number ?? '—' }}
-                        </td>
-
-                        <!-- 10. Vendor -->
-                        <td class="px-3 sm:px-4 py-3 whitespace-nowrap text-content-body">
-                            {{ isset($item->acquisition->vendor->company_name) ? Str::title($item->acquisition->vendor->company_name) : 'N/A' }}
-                        </td>
-
-                        <!-- 11. Condition -->
-                        <td class="px-3 sm:px-4 py-3 whitespace-nowrap">
-                            <span class="px-2.5 py-0.5 text-[10px] font-semibold rounded-full uppercase {{ match($item->condition) {
-                                'new', 'good' => 'bg-brand-tint-light text-brand-primary',
-                                'minor damage', 'severe damaged', 'lost', 'missing' => 'bg-brand-secondary/15 text-brand-secondary',
-                                default => 'bg-surface-canvas text-content-heading border border-surface-border'
-                            } }}">
-                                {{ Str::title($item->condition) }}
-                            </span>
-                        </td>
-
-                        <!-- 12. Status -->
-                        <td class="px-3 sm:px-4 py-3 whitespace-nowrap">
-                            <span class="px-2.5 py-0.5 text-[10px] font-semibold rounded-full uppercase {{ match($item->status) {
-                                'available', 'on loan' => 'bg-brand-tint-light text-brand-primary',
-                                'under maintenance', 'dumped' => 'bg-brand-secondary/15 text-brand-secondary',
-                                'stored' => 'bg-surface-canvas text-content-heading border border-surface-border',
-                                default => 'bg-surface-canvas text-content-heading border border-surface-border'
-                            } }}">
-                                {{ Str::title($item->status) }}
-                            </span>
-                        </td>
-
-                        <!-- 13. Actions -->
-                        <td class="px-3 sm:px-4 py-3 text-right whitespace-nowrap space-x-1">
-                            <button
-                                wire:click="openEditModal({{ $item->id }})"
-                                type="button"
-                                class="text-brand-primary hover:bg-brand-tint-light font-semibold px-2.5 py-1.5 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
-                            >Edit</button>
-                            <button
-                                wire:click="confirmDelete({{ $item->id }})"
-                                type="button"
-                                class="text-brand-secondary hover:bg-brand-secondary/10 font-semibold px-2.5 py-1.5 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-secondary"
-                            >Delete</button>
-                        </td>
-                    </tr>
-                @empty
+        <div class="overflow-x-auto rounded-t-2xl">
+            <table class="min-w-full text-left text-xs text-content-body">
+                <thead class="bg-surface-canvas text-content-muted uppercase tracking-wider text-[11px] border-b border-surface-border">
                     <tr>
-                        <td colspan="13" class="px-4 py-10 text-center">
-                            <p class="text-xs font-semibold text-content-heading">No accession items found</p>
-                            <p class="text-[11px] text-content-muted mt-1">Try adjusting your search or status filter.</p>
-                        </td>
+                        <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Accession #</th>
+                        <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">ISBN/ISSN</th>
+                        <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Title</th>
+                        <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Author</th>
+                        <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Publisher</th>
+                        <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Gen Reference</th>
+                        <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Asset Type</th>
+                        <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Call Number</th>
+                        <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">ACQ Ref</th>
+                        <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Vendor</th>
+                        <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Condition</th>
+                        <th scope="col" class="px-3 sm:px-4 py-3 font-semibold whitespace-nowrap">Status</th>
+                        <th scope="col" class="px-3 sm:px-4 py-3 font-semibold text-right whitespace-nowrap">Actions</th>
                     </tr>
-                @endforelse
-            </tbody>
-        </table>
-    </div>
+                </thead>
+                <tbody class="divide-y divide-surface-border/70 bg-surface-card">
+                    @forelse($this->accessions as $item)
+                        <tr wire:key="accession-row-{{ $item->id }}" class="hover:bg-surface-canvas/70 transition-colors">
+                            <!-- 1. Accession # -->
+                            <td class="px-3 sm:px-4 py-3 whitespace-nowrap font-mono font-bold text-brand-primary uppercase">
+                                {{ $item->accession_number }}
+                            </td>
 
-    <div class="mt-3">
-        {{ $accessions->links() }}
+                            <!-- 2. ISBN/ISSN -->
+                            <td class="px-3 sm:px-4 py-3 whitespace-nowrap font-mono text-content-body">
+                                {{ $item->acquisition->catalog->isbn_issn ?? 'N/A' }}
+                            </td>
+
+                            <!-- 3. Title -->
+                            <td class="px-3 sm:px-4 py-3 whitespace-nowrap font-semibold text-content-heading">
+                                {{ isset($item->acquisition->catalog->title) ? Str::title($item->acquisition->catalog->title) : '—' }}
+                            </td>
+
+                            <!-- 4. Author -->
+                            <td class="px-3 sm:px-4 py-3 whitespace-nowrap text-content-heading">
+                                {{ isset($item->acquisition->catalog->author->name) ? Str::title($item->acquisition->catalog->author->name) : 'N/A' }}
+                            </td>
+
+                            <!-- 5. Publisher -->
+                            <td class="px-3 sm:px-4 py-3 whitespace-nowrap text-content-body">
+                                {{ isset($item->acquisition->catalog->publisher->name) ? Str::title($item->acquisition->catalog->publisher->name) : 'N/A' }}
+                            </td>
+
+                            <!-- 6. Gen Reference -->
+                            <td class="px-3 sm:px-4 py-3 whitespace-nowrap text-content-body">
+                                {{ isset($item->acquisition->catalog->generalReference->name) ? Str::title($item->acquisition->catalog->generalReference->name) : 'N/A' }}
+                            </td>
+
+                            <!-- 7. Asset Type -->
+                            <td class="px-3 sm:px-4 py-3 whitespace-nowrap text-content-body">
+                                {{ isset($item->acquisition->catalog->assetType->name) ? Str::title($item->acquisition->catalog->assetType->name) : 'N/A' }}
+                            </td>
+
+                            <!-- 8. Call Number -->
+                            <td class="px-3 sm:px-4 py-3 whitespace-nowrap font-mono text-brand-primary font-semibold uppercase">
+                                {{ $item->acquisition->catalog->call_number ?? 'N/A' }}
+                            </td>
+
+                            <!-- 9. ACQ Ref -->
+                            <td class="px-3 sm:px-4 py-3 whitespace-nowrap font-mono text-content-body uppercase">
+                                {{ $item->acquisition->acquisition_number ?? '—' }}
+                            </td>
+
+                            <!-- 10. Vendor -->
+                            <td class="px-3 sm:px-4 py-3 whitespace-nowrap text-content-body">
+                                {{ isset($item->acquisition->vendor->company_name) ? Str::title($item->acquisition->vendor->company_name) : 'N/A' }}
+                            </td>
+
+                            <!-- 11. Condition -->
+                            <td class="px-3 sm:px-4 py-3 whitespace-nowrap">
+                                <span class="px-2.5 py-0.5 text-[10px] font-semibold rounded-full uppercase {{ match($item->condition) {
+                                    'new', 'good' => 'bg-brand-tint-light text-brand-primary',
+                                    'minor damaged', 'severe damaged', 'lost', 'missing' => 'bg-brand-secondary/15 text-brand-secondary',
+                                    default => 'bg-surface-canvas text-content-heading border border-surface-border'
+                                } }}">
+                                    {{ Str::title($item->condition) }}
+                                </span>
+                            </td>
+
+                            <!-- 12. Status -->
+                            <td class="px-3 sm:px-4 py-3 whitespace-nowrap">
+                                <span class="px-2.5 py-0.5 text-[10px] font-semibold rounded-full uppercase {{ match($item->status) {
+                                    'available', 'on loan' => 'bg-brand-tint-light text-brand-primary',
+                                    'under maintenance', 'dumped' => 'bg-brand-secondary/15 text-brand-secondary',
+                                    'stored' => 'bg-surface-canvas text-content-heading border border-surface-border',
+                                    default => 'bg-surface-canvas text-content-heading border border-surface-border'
+                                } }}">
+                                    {{ Str::title($item->status) }}
+                                </span>
+                            </td>
+
+                            <!-- 13. Actions -->
+                            <td class="px-3 sm:px-4 py-3 text-right whitespace-nowrap space-x-1">
+                                <button
+                                    wire:click="openEditModal({{ $item->id }})"
+                                    type="button"
+                                    class="text-brand-primary hover:bg-brand-tint-light font-semibold px-2.5 py-1.5 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
+                                >Edit</button>
+                                <button
+                                    wire:click="confirmDelete({{ $item->id }})"
+                                    type="button"
+                                    class="text-brand-secondary hover:bg-brand-secondary/10 font-semibold px-2.5 py-1.5 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-secondary"
+                                >Delete</button>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="13" class="px-4 py-10 text-center">
+                                <p class="text-xs font-semibold text-content-heading">No accession items found</p>
+                                <p class="text-[11px] text-content-muted mt-1">Try adjusting your search or status filter.</p>
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+
+        {{-- Always-Visible Pagination Footer --}}
+        <div wire:key="accessions-pagination-footer" class="px-4 py-3 border-t border-surface-border bg-surface-canvas/50 rounded-b-2xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3 text-xs text-content-body">
+                <span>
+                    Showing
+                    <strong class="text-content-heading">{{ $this->accessions->firstItem() ?? 0 }}</strong>
+                    to
+                    <strong class="text-content-heading">{{ $this->accessions->lastItem() ?? 0 }}</strong>
+                    of
+                    <strong class="text-content-heading">{{ $this->accessions->total() }}</strong>
+                    entries
+                </span>
+
+                <div class="flex items-center gap-1">
+                    <span class="text-content-muted">Show:</span>
+                    @foreach ([10, 25, 50] as $size)
+                        <button
+                            type="button"
+                            wire:click="$set('perPage', {{ $size }})"
+                            class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $size }}
+                        </button>
+                    @endforeach
+                </div>
+            </div>
+
+            <div class="w-full sm:w-auto overflow-x-auto">
+                {{ $this->accessions->links() }}
+            </div>
+        </div>
     </div>
 
     {{-- Create / Edit Modal --}}
