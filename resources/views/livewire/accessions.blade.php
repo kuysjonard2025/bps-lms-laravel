@@ -303,7 +303,7 @@
             </div>
 
             <div class="w-full sm:w-auto overflow-x-auto">
-                {{ $this->accessions->links() }}
+                {{ $accessions->links() }}
             </div>
         </div>
     </div>
