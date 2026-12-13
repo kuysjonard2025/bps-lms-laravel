@@ -4,7 +4,7 @@ namespace App\Livewire\Registrations;
 
 use App\Livewire\Helpers\SanitizesInputs;
 use App\Models\User;
-use Exception;
+use Illuminate\Contracts\View\View;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -17,12 +17,14 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\WithPagination;
+use Throwable;
 
 class AssistantUsersTab extends Component
 {
-    use WithPagination, SanitizesInputs;
+    use SanitizesInputs, WithPagination;
 
     public string $search = '';
+    public int $perPage = 10;
     public bool $showUserModal = false;
     public bool $showDeleteModal = false;
     public ?int $idBeingDeleted = null;
@@ -39,41 +41,59 @@ class AssistantUsersTab extends Component
     public string $u_address = '';
     public string $u_password = '';
 
-    private function toTitle(string $value): string
+    private function ensureAuthorized(): bool
     {
-        return mb_convert_case(trim($value), MB_CASE_TITLE, 'UTF-8');
+        if (! Auth::check()) {
+            $this->dispatch('toast', message: 'Your session has expired. Please log in again.', type: 'error');
+
+            return false;
+        }
+
+        $user = Auth::user();
+        if (method_exists($user, 'hasAnyRole') && ! $user->hasAnyRole(['admin', 'super-admin', 'librarian'])) {
+            $this->dispatch('toast', message: 'You are not authorized to manage system users.', type: 'error');
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private function toLowerTrim(?string $value): string
+    {
+        return Str::lower(trim((string) $value));
     }
 
     private function throwUserUniqueValidation(UniqueConstraintViolationException $e): never
     {
-        $message = strtolower($e->getMessage());
+        $message = Str::lower($e->getMessage());
 
         if (str_contains($message, 'users_full_name_unique')) {
             throw ValidationException::withMessages([
-                'u_first_name' => 'A User With This Full Name Already Exists.',
+                'u_first_name' => 'A user with this full name already exists.',
             ]);
         }
 
         if (str_contains($message, 'users_email_unique') || str_contains($message, 'email')) {
             throw ValidationException::withMessages([
-                'u_email' => 'This Email Address Is Already In Use.',
+                'u_email' => 'This email address is already in use.',
             ]);
         }
 
         if (str_contains($message, 'users_contact_number_unique') || str_contains($message, 'contact_number')) {
             throw ValidationException::withMessages([
-                'u_contact_number' => 'This Contact Number Is Already In Use.',
+                'u_contact_number' => 'This contact number is already in use.',
             ]);
         }
 
         if (str_contains($message, 'users_username_unique') || str_contains($message, 'username')) {
             throw ValidationException::withMessages([
-                'u_username' => 'This Username Is Already Taken.',
+                'u_username' => 'This username is already taken.',
             ]);
         }
 
         throw ValidationException::withMessages([
-            'u_username' => 'A Database Unique Constraint Error Occurred While Saving This User.',
+            'u_username' => 'A database unique constraint error occurred while saving this user.',
         ]);
     }
 
@@ -82,57 +102,85 @@ class AssistantUsersTab extends Component
         $this->resetPage('usersPage');
     }
 
+    public function updatedPerPage($value): void
+    {
+        $allowed = [10, 25, 50];
+        $this->perPage = in_array((int) $value, $allowed, true) ? (int) $value : 10;
+        $this->resetPage('usersPage');
+    }
+
     public function openCreateUserModal(): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         try {
             $this->resetUserForm();
             $this->u_role = 'assistant';
             $this->showUserModal = true;
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             Log::error('Error opening create user modal: ' . $e->getMessage());
-            $this->dispatch('toast', message: 'Could Not Open The User Form.', type: 'error');
+            $this->dispatch('toast', message: 'Could not open the user form.', type: 'error');
         }
     }
 
     public function openEditUserModal(int $id): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         try {
             $this->resetUserForm();
             $user = User::findOrFail($id);
 
             $this->userIdBeingEdited = $user->id;
-            $this->u_first_name = $user->first_name ?? '';
-            $this->u_middle_name = $user->middle_name ?? '';
-            $this->u_last_name = $user->last_name ?? '';
-            $this->u_suffix = $user->suffix ?? '';
-            $this->u_username = $user->username;
-            $this->u_role = $user->role ?? 'assistant';
-            $this->u_email = $user->email ?? '';
-            $this->u_contact_number = $user->contact_number ?? '';
-            $this->u_address = $user->address ?? '';
+            $this->u_first_name = $this->toLowerTrim($user->first_name);
+            $this->u_middle_name = blank($user->middle_name) ? null : $this->toLowerTrim($user->middle_name);
+            $this->u_last_name = $this->toLowerTrim($user->last_name);
+            $this->u_suffix = blank($user->suffix) ? null : $this->toLowerTrim($user->suffix);
+            $this->u_username = $this->toLowerTrim($user->username);
+            $this->u_role = $this->toLowerTrim($user->role) ?: 'assistant';
+            $this->u_email = $this->toLowerTrim($user->email);
+            $this->u_contact_number = $this->toLowerTrim($user->contact_number);
+            $this->u_address = $this->toLowerTrim($user->address);
 
             $this->showUserModal = true;
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             Log::error('Error opening edit user modal: ' . $e->getMessage());
-            $this->dispatch('toast', message: 'Could Not Load User Details.', type: 'error');
+            $this->dispatch('toast', message: 'Could not load user details.', type: 'error');
         }
     }
 
     public function saveUser(): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         $this->cleanFields([
             'u_first_name', 'u_middle_name', 'u_last_name', 'u_suffix',
             'u_username', 'u_email', 'u_contact_number', 'u_address',
         ]);
 
-        $firstName = $this->u_first_name !== '' ? $this->toTitle($this->u_first_name) : '';
-        $middleName = blank($this->u_middle_name) ? null : $this->toTitle($this->u_middle_name);
-        $lastName = $this->u_last_name !== '' ? $this->toTitle($this->u_last_name) : '';
-        $suffix = blank($this->u_suffix) ? null : trim($this->u_suffix);
-        $username = strtolower(trim($this->u_username));
-        $email = strtolower(trim($this->u_email));
-        $contactNumber = trim($this->u_contact_number);
-        $address = trim($this->u_address);
+        $firstName = $this->toLowerTrim($this->u_first_name);
+        $middleName = blank($this->u_middle_name) ? null : $this->toLowerTrim($this->u_middle_name);
+        $lastName = $this->toLowerTrim($this->u_last_name);
+        $suffix = blank($this->u_suffix) ? null : $this->toLowerTrim($this->u_suffix);
+        $username = $this->toLowerTrim($this->u_username);
+        $email = $this->toLowerTrim($this->u_email);
+        $contactNumber = $this->toLowerTrim($this->u_contact_number);
+        $address = $this->toLowerTrim($this->u_address);
+
+        $this->u_first_name = $firstName;
+        $this->u_middle_name = $middleName;
+        $this->u_last_name = $lastName;
+        $this->u_suffix = $suffix;
+        $this->u_username = $username;
+        $this->u_email = $email;
+        $this->u_contact_number = $contactNumber;
+        $this->u_address = $address;
 
         $userBeingEdited = $this->userIdBeingEdited ? User::find($this->userIdBeingEdited) : null;
         $isLibrarian = $userBeingEdited && $userBeingEdited->role === 'librarian';
@@ -174,15 +222,15 @@ class AssistantUsersTab extends Component
 
         $role = $isLibrarian ? 'librarian' : 'assistant';
         $data = [
-            'first_name'     => $firstName,
-            'middle_name'    => $middleName,
-            'last_name'      => $lastName,
-            'suffix'         => $suffix,
-            'username'       => $username,
+            'first_name'     => $this->toLowerTrim($validated['u_first_name']),
+            'middle_name'    => blank($validated['u_middle_name'] ?? null) ? null : $this->toLowerTrim($validated['u_middle_name']),
+            'last_name'      => $this->toLowerTrim($validated['u_last_name']),
+            'suffix'         => blank($validated['u_suffix'] ?? null) ? null : $this->toLowerTrim($validated['u_suffix']),
+            'username'       => $this->toLowerTrim($validated['u_username']),
             'role'           => $role,
-            'email'          => $email,
-            'contact_number' => $contactNumber,
-            'address'        => $address,
+            'email'          => $this->toLowerTrim($validated['u_email']),
+            'contact_number' => $this->toLowerTrim($validated['u_contact_number']),
+            'address'        => $this->toLowerTrim($validated['u_address']),
         ];
 
         if (! empty($validated['u_password'])) {
@@ -203,15 +251,20 @@ class AssistantUsersTab extends Component
 
             if ($createdUser) {
                 $createdUser->sendEmailVerificationNotification();
-                $message = Str::headline($role) . ' User Created Successfully. Verification Email Dispatched.';
+                $message = Str::headline($role) . ' user created successfully. Verification email dispatched.';
             } else {
-                $message = Str::headline($role) . ' User Updated Successfully.';
+                $message = Str::headline($role) . ' user updated successfully.';
             }
         } catch (UniqueConstraintViolationException $e) {
             $this->throwUserUniqueValidation($e);
-        } catch (Exception $e) {
+        } catch (ValidationException $e) {
+            $firstError = collect($e->errors())->flatten()->first();
+            $this->dispatch('toast', message: $firstError ?? 'Please check the form for errors.', type: 'error');
+            throw $e;
+        } catch (Throwable $e) {
             Log::error('Error saving user: ' . $e->getMessage());
-            $this->dispatch('toast', message: 'An Unexpected Error Occurred While Saving The User.', type: 'error');
+            $this->dispatch('toast', message: 'An unexpected error occurred while saving the user.', type: 'error');
+
             return;
         }
 
@@ -232,46 +285,64 @@ class AssistantUsersTab extends Component
 
     public function confirmDelete(int $id): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         $this->idBeingDeleted = $id;
         $this->showDeleteModal = true;
     }
 
     public function deleteRecord(): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
+        if (! $this->idBeingDeleted) {
+            return;
+        }
+
         try {
-            DB::transaction(function (): void {
+            $outcome = DB::transaction(function (): string {
                 $user = User::query()->lockForUpdate()->findOrFail($this->idBeingDeleted);
 
                 if ($user->id === Auth::id()) {
-                    $this->dispatch('toast', message: 'You Cannot Delete Your Own Account.', type: 'error');
-                    return;
+                    return 'self';
                 }
 
                 if ($user->role === 'admin' || $user->role === 'librarian') {
-                    $this->dispatch('toast', message: 'Admin Or Librarian Accounts Cannot Be Deleted From This View.', type: 'error');
-                    return;
+                    return 'protected';
                 }
 
                 $user->delete();
-                $this->dispatch('toast', message: 'User Account Deleted Successfully.', type: 'success');
+
+                return 'deleted';
             });
+
+            match ($outcome) {
+                'self'      => $this->dispatch('toast', message: 'You cannot delete your own account.', type: 'error'),
+                'protected' => $this->dispatch('toast', message: 'Admin or librarian accounts cannot be deleted from this view.', type: 'error'),
+                'deleted'   => $this->dispatch('toast', message: 'User account deleted successfully.', type: 'success'),
+                default     => null,
+            };
         } catch (QueryException $e) {
             Log::error('Query error deleting user: ' . $e->getMessage());
-            $this->dispatch('toast', message: 'Cannot Delete Record: It Is Referenced By Active Transactions Or Logs.', type: 'error');
-        } catch (Exception $e) {
+            $this->dispatch('toast', message: 'Cannot delete record: It is referenced by active transactions or logs.', type: 'error');
+        } catch (Throwable $e) {
             Log::error('Unexpected error deleting user: ' . $e->getMessage());
-            $this->dispatch('toast', message: 'An Unexpected Error Occurred While Deleting The Record.', type: 'error');
+            $this->dispatch('toast', message: 'An unexpected error occurred while deleting the record.', type: 'error');
         }
 
         $this->showDeleteModal = false;
         $this->reset(['idBeingDeleted']);
     }
 
-    public function render()
+    public function render(): View
     {
         try {
             $operator = DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
-            $term = trim($this->search);
+            $term = $this->toLowerTrim($this->search);
 
             $users = User::query()
                 ->when($term !== '', function ($query) use ($operator, $term) {
@@ -285,10 +356,10 @@ class AssistantUsersTab extends Component
                     });
                 })
                 ->latest()
-                ->paginate(10, ['*'], 'usersPage');
-        } catch (Exception $e) {
+                ->paginate($this->perPage, ['*'], 'usersPage');
+        } catch (Throwable $e) {
             Log::error('Error rendering assistant users tab: ' . $e->getMessage());
-            $users = new LengthAwarePaginator([], 0, 10);
+            $users = new LengthAwarePaginator([], 0, $this->perPage);
         }
 
         return view('livewire.registrations.assistant-users-tab', [

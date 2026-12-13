@@ -8,8 +8,10 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -23,6 +25,8 @@ class PatronLogs extends Component
 {
     use WithPagination;
 
+    public int $perPage = 10;
+
     public string $search = '';
     public ?string $filterDate = null;
     public string $filterStatus = 'all'; // 'all', 'inside', 'logged_out'
@@ -31,18 +35,57 @@ class PatronLogs extends Component
     public bool $showManualCheckoutModal = false;
     public ?int $logIdBeingCheckedOut = null;
 
+    private function ensureAuthorized(): bool
+    {
+        if (! Auth::check()) {
+            $this->dispatch('toast', message: 'Your session has expired. Please log in again.', type: 'error');
+
+            return false;
+        }
+
+        $user = Auth::user();
+        $allowedRoles = ['admin', 'super-admin', 'librarian'];
+
+        $hasAccess = method_exists($user, 'hasAnyRole')
+            ? $user->hasAnyRole($allowedRoles)
+            : in_array(Str::lower((string) ($user->role ?? '')), $allowedRoles, true);
+
+        if (! $hasAccess) {
+            $this->dispatch('toast', message: 'You are not authorized to manage patron attendance logs.', type: 'error');
+
+            return false;
+        }
+
+        return true;
+    }
+
     private function likeOperator(): string
     {
         return DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
     }
 
+    private function normalizeLowerSearch(?string $value): string
+    {
+        $clean = Str::lower(trim(strip_tags((string) $value)));
+
+        if (mb_strlen($clean) > 100) {
+            $clean = mb_substr($clean, 0, 100);
+        }
+
+        return $clean;
+    }
+
     public function updatedSearch(): void
     {
-        $this->search = trim(strip_tags($this->search));
-        if (mb_strlen($this->search) > 100) {
-            $this->search = mb_substr($this->search, 0, 100);
-        }
-        $this->resetPage();
+        $this->search = $this->normalizeLowerSearch($this->search);
+        $this->resetPage('patronLogsPage');
+    }
+
+    public function updatedPerPage($value): void
+    {
+        $allowed = [10, 25, 50];
+        $this->perPage = in_array((int) $value, $allowed, true) ? (int) $value : 10;
+        $this->resetPage('patronLogsPage');
     }
 
     public function updatedFilterDate(): void
@@ -50,21 +93,21 @@ class PatronLogs extends Component
         if ($this->filterDate === '') {
             $this->filterDate = null;
         }
-        $this->resetPage();
+        $this->resetPage('patronLogsPage');
     }
 
     public function updatedFilterStatus(): void
     {
-        if (! in_array($this->filterStatus, ['all', 'inside', 'logged_out'], true)) {
-            $this->filterStatus = 'all';
-        }
-        $this->resetPage();
+        $normalized = Str::lower(trim($this->filterStatus));
+        $this->filterStatus = in_array($normalized, ['all', 'inside', 'logged_out'], true) ? $normalized : 'all';
+        $this->resetPage('patronLogsPage');
     }
 
     public function clearFilters(): void
     {
         $this->reset(['search', 'filterDate', 'filterStatus']);
-        $this->resetPage();
+        $this->filterStatus = 'all';
+        $this->resetPage('patronLogsPage');
     }
 
     private function validateExportFilters(): void
@@ -94,14 +137,19 @@ class PatronLogs extends Component
     // ------------------------------------------------------------------
     public function exportExcel(): ?BinaryFileResponse
     {
+        if (! $this->ensureAuthorized()) {
+            return null;
+        }
+
         $this->validateExportFilters();
 
         try {
+            $searchTerm = $this->normalizeLowerSearch($this->search);
             $dateSuffix = $this->filterDate ?: 'all-dates';
             $filename = 'patron-attendance-logs-' . $dateSuffix . '-' . now()->format('His') . '.xlsx';
 
             return Excel::download(
-                new PatronLogsExport(trim($this->search), $this->filterDate ?? '', $this->filterStatus),
+                new PatronLogsExport($searchTerm, $this->filterDate ?? '', $this->filterStatus),
                 $filename
             );
         } catch (Throwable $e) {
@@ -114,6 +162,10 @@ class PatronLogs extends Component
 
     public function exportPdf(): ?StreamedResponse
     {
+        if (! $this->ensureAuthorized()) {
+            return null;
+        }
+
         $this->validateExportFilters();
 
         try {
@@ -142,17 +194,29 @@ class PatronLogs extends Component
     // ------------------------------------------------------------------
     public function openForceCheckoutModal(): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         $this->showForceCheckoutModal = true;
     }
 
     public function confirmManualCheckOut(int $logId): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         $this->logIdBeingCheckedOut = $logId;
         $this->showManualCheckoutModal = true;
     }
 
     public function manualCheckOut(): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         if (! $this->logIdBeingCheckedOut) {
             $this->showManualCheckoutModal = false;
 
@@ -173,6 +237,8 @@ class PatronLogs extends Component
 
             if ($checkedOut) {
                 $this->dispatch('toast', message: 'Patron Logged Out Manually.', type: 'success');
+            } else {
+                $this->dispatch('toast', message: 'Patron session was already logged out or not found.', type: 'error');
             }
         } catch (Throwable $e) {
             Log::error('Manual checkout error: ' . $e->getMessage());
@@ -185,17 +251,28 @@ class PatronLogs extends Component
 
     public function checkoutAllActive(): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         try {
             $updatedCount = 0;
 
             DB::transaction(function () use (&$updatedCount): void {
-                $updatedCount = PatronLog::query()
+                $activeLogs = PatronLog::query()
                     ->whereNull('time_out')
-                    ->update(['time_out' => now()]);
+                    ->lockForUpdate()
+                    ->get();
+
+                $now = now();
+                foreach ($activeLogs as $activeLog) {
+                    $activeLog->update(['time_out' => $now]);
+                    $updatedCount++;
+                }
             });
 
             $this->showForceCheckoutModal = false;
-            $this->resetPage();
+            $this->resetPage('patronLogsPage');
 
             if ($updatedCount > 0) {
                 $this->dispatch('toast', message: "Successfully Logged Out {$updatedCount} Active Patron(s) System-Wide.", type: 'success');
@@ -213,7 +290,7 @@ class PatronLogs extends Component
     // ------------------------------------------------------------------
     private function buildLogsQuery(): Builder
     {
-        $searchTerm = trim(strip_tags($this->search));
+        $searchTerm = $this->normalizeLowerSearch($this->search);
         $likeOperator = $this->likeOperator();
 
         return PatronLog::query()
@@ -244,10 +321,12 @@ class PatronLogs extends Component
         $totalToday = 0;
         $currentlyInside = 0;
         $checkedOutToday = 0;
-        $logs = new LengthAwarePaginator([], 0, 15);
+        $logs = new LengthAwarePaginator([], 0, $this->perPage, 1, [
+            'pageName' => 'patronLogsPage',
+        ]);
 
         try {
-            $logs = $this->buildLogsQuery()->paginate(15);
+            $logs = $this->buildLogsQuery()->paginate($this->perPage, ['*'], 'patronLogsPage');
             $totalToday = PatronLog::query()->whereDate('log_date', $statsDate)->count();
             $currentlyInside = PatronLog::query()->whereDate('log_date', $statsDate)->whereNull('time_out')->count();
             $checkedOutToday = PatronLog::query()->whereDate('log_date', $statsDate)->whereNotNull('time_out')->count();

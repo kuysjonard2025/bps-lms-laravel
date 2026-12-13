@@ -120,11 +120,7 @@
                                 <div class="font-bold truncate" title="{{ Str::title($catalog->title) }}">{{ Str::title($catalog->title) }}</div>
                             </td>
                             <td class="p-3 text-content-heading whitespace-nowrap font-medium">
-                                @if($catalog->author?->name)
-                                    {{ Str::title($catalog->author->name) }}
-                                @else
-                                    <span class="text-content-muted italic">— (Periodical)</span>
-                                @endif
+                                {{ Str::title($catalog->author->name ?? '—') }}
                             </td>
                             <td class="p-3 text-content-body whitespace-nowrap">{{ Str::title($catalog->publisher->name ?? '—') }}</td>
                             <td class="p-3 text-content-body whitespace-nowrap">{{ Str::title($catalog->generalReference->name ?? '—') }}</td>
@@ -163,29 +159,77 @@
                 </tbody>
             </table>
         </div>
-    </div>
 
-    {{-- Pagination Links --}}
-    @if(method_exists($catalogs, 'links'))
-        <div class="pt-2">
-            {{ $catalogs->links() }}
+        {{-- Always-Visible Pagination Footer --}}
+        <div wire:key="catalogs-pagination-footer" class="px-4 py-3 border-t border-surface-border bg-surface-canvas/50 rounded-b-2xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3 text-xs text-content-body">
+                <span>
+                    Showing
+                    <strong class="text-content-heading">{{ $catalogs->firstItem() ?? 0 }}</strong>
+                    to
+                    <strong class="text-content-heading">{{ $catalogs->lastItem() ?? 0 }}</strong>
+                    of
+                    <strong class="text-content-heading">{{ $catalogs->total() }}</strong>
+                    entries
+                </span>
+
+                <div class="flex items-center gap-1">
+                    <span class="text-content-muted">Show:</span>
+                    @foreach ([10, 25, 50] as $size)
+                        <button
+                            type="button"
+                            wire:click="$set('perPage', {{ $size }})"
+                            class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $size }}
+                        </button>
+                    @endforeach
+                </div>
+            </div>
+
+            @if ($catalogs->lastPage() > 1)
+                <nav aria-label="Pagination Navigation" class="flex items-center gap-1.5 overflow-x-auto self-start sm:self-auto">
+                    <button
+                        type="button"
+                        wire:click="previousPage"
+                        wire:loading.attr="disabled"
+                        @if ($catalogs->onFirstPage()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $catalogs->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Prev
+                    </button>
+
+                    @for ($page = 1; $page <= $catalogs->lastPage(); $page++)
+                        <button
+                            type="button"
+                            wire:key="cat-page-btn-{{ $page }}"
+                            wire:click="gotoPage({{ $page }})"
+                            wire:loading.attr="disabled"
+                            aria-current="{{ $catalogs->currentPage() === $page ? 'page' : 'false' }}"
+                            class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $catalogs->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $page }}
+                        </button>
+                    @endfor
+
+                    <button
+                        type="button"
+                        wire:click="nextPage"
+                        wire:loading.attr="disabled"
+                        @if (! $catalogs->hasMorePages()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $catalogs->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Next
+                    </button>
+                </nav>
+            @endif
         </div>
-    @endif
+    </div>
 
     {{-- Create/Edit Modal --}}
     @if ($showModal)
         <div
-            x-data="{
-                selectedAssetTypeId: @entangle('asset_type_id'),
-                assetTypesList: {{ Js::from($assetTypes) }},
-                periodicalNames: ['NEWSPAPER', 'NEWSPAPERS', 'MAGAZINE', 'MAGAZINES', 'JOURNAL', 'JOURNALS', 'PERIODICAL', 'PERIODICALS', 'SERIAL', 'SERIALS'],
-                get isPeriodical() {
-                    if (!this.selectedAssetTypeId) return false;
-                    const found = this.assetTypesList.find(t => t.id == this.selectedAssetTypeId);
-                    if (!found || !found.name) return false;
-                    return this.periodicalNames.includes(String(found.name).trim().toUpperCase());
-                }
-            }"
+            x-data
             @keydown.escape.window="$wire.closeModal()"
             class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
             role="dialog"
@@ -250,9 +294,6 @@
                                 selected: @entangle('author_id'),
                                 items: {{ Js::from($authors) }},
                                 get selectedName() {
-                                    if (!this.selected) {
-                                        return isPeriodical ? 'No Author (Optional)' : 'Select Author';
-                                    }
                                     const found = this.items.find(i => i.id == this.selected);
                                     return found ? found.name : 'Select Author';
                                 },
@@ -261,23 +302,16 @@
                                     return this.items.filter(i => i.name.toLowerCase().includes(this.search.toLowerCase()));
                                 },
                                 select(item) {
-                                    this.selected = item ? item.id : null;
+                                    this.selected = item.id;
                                     this.open = false;
                                     this.search = '';
                                 }
                             }"
-                            x-effect="if (isPeriodical) { selected = null; }"
                             @click.outside="open = false; search = '';"
                             class="relative"
                         >
                             <label class="block text-xs font-semibold text-content-heading mb-1">
-                                Author
-                                <template x-if="!isPeriodical">
-                                    <span class="text-brand-secondary">*</span>
-                                </template>
-                                <template x-if="isPeriodical">
-                                    <span class="text-brand-primary font-normal">(Optional)</span>
-                                </template>
+                                Author <span class="text-brand-secondary">*</span>
                             </label>
 
                             <button
@@ -304,17 +338,6 @@
                                     x-init="$watch('open', value => { if (value) setTimeout(() => $refs.searchInput.focus(), 50) })"
                                 >
                                 <div class="max-h-44 overflow-y-auto space-y-0.5">
-                                    <template x-if="isPeriodical">
-                                        <button
-                                            type="button"
-                                            @click="select(null)"
-                                            class="w-full text-left px-3 py-2 text-xs rounded-lg text-content-muted hover:bg-brand-tint-light hover:text-brand-primary flex items-center justify-between cursor-pointer transition-colors"
-                                            :class="{ 'bg-brand-tint-light font-semibold text-brand-primary': !selected }"
-                                        >
-                                            <span>No Author (Periodical / Publisher Only)</span>
-                                            <x-heroicon-o-check x-show="!selected" class="w-3.5 h-3.5 text-brand-primary shrink-0" aria-hidden="true" />
-                                        </button>
-                                    </template>
                                     <template x-for="item in filtered" :key="item.id">
                                         <button
                                             type="button"

@@ -16,7 +16,7 @@
 <div class="space-y-6">
 
     {{-- Header & Quick Actions --}}
-    <section aria-label="Academic information header" class="bg-surface-card border border-surface-border rounded-2xl shadow-2xs px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <section aria-label="Academic information header" class="bg-surface-card border border-surface-border rounded-2xl shadow-2xs px-4 sm:px-6 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
             <h1 class="text-lg sm:text-xl font-bold text-content-heading tracking-tight">Academic Information</h1>
             <p class="text-xs text-content-body mt-0.5">Manage grade levels, sections, academic departments, senior high strands, and faculty advisers.</p>
@@ -75,7 +75,7 @@
         </div>
     </section>
 
-    {{-- Tabs & Contextual Filter --}}
+    {{-- Tabs & Searchable Hybrid Contextual Filter --}}
     <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-surface-border pb-3">
         <div role="tablist" aria-label="Academic information categories" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
             @foreach ($tabConfig as $key => $meta)
@@ -94,39 +94,213 @@
         </div>
 
         @if ($activeTab === 'sections')
-            <div>
-                <label for="section-grade-filter" class="sr-only">Filter sections by grade level</label>
-                <select
-                    id="section-grade-filter"
-                    wire:model.live="sectionGradeFilter"
-                    class="w-full sm:w-60 text-xs bg-surface-card text-content-heading border border-surface-border rounded-xl px-3 py-2 focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition"
+            @php
+                $gradeFilterOptions = $allGradeLevels->map(fn ($gl) => [
+                    'id'    => (string) $gl->id,
+                    'label' => Str::title($gl->name),
+                ])->values()->all();
+            @endphp
+            <div
+                x-data="{
+                    open: false,
+                    query: '',
+                    options: @js($gradeFilterOptions),
+                    selectedId: @entangle('sectionGradeFilter').live,
+                    get selectedLabel() {
+                        const found = this.options.find(o => String(o.id) === String(this.selectedId));
+                        return found ? found.label : '';
+                    },
+                    get filteredOptions() {
+                        const q = this.query.trim().toLowerCase();
+                        if (!q) return this.options;
+                        return this.options.filter(o => o.label.toLowerCase().includes(q));
+                    },
+                    selectOption(opt) {
+                        this.selectedId = String(opt.id);
+                        this.query = opt.label;
+                        this.open = false;
+                    },
+                    clearSelection() {
+                        this.selectedId = '';
+                        this.query = '';
+                        this.open = false;
+                    },
+                    init() {
+                        this.query = this.selectedLabel;
+                        this.$watch('selectedId', () => {
+                            if (!this.open) this.query = this.selectedLabel;
+                        });
+                    }
+                }"
+                @click.outside="open = false; query = selectedLabel"
+                @keydown.escape.window="open = false; query = selectedLabel"
+                class="relative w-full sm:w-64"
+            >
+                <label for="section-grade-filter-input" class="sr-only">Filter sections by grade level</label>
+                <div class="relative flex items-center">
+                    <input
+                        id="section-grade-filter-input"
+                        type="text"
+                        x-model="query"
+                        @focus="open = true; query = ''"
+                        @input="open = true"
+                        placeholder="All Grade Levels (type to filter)..."
+                        autocomplete="off"
+                        class="w-full text-xs bg-surface-card text-content-heading placeholder:text-content-muted border border-surface-border rounded-xl pl-3 pr-14 py-2 focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition"
+                    >
+                    <button
+                        type="button"
+                        x-show="selectedId !== ''"
+                        x-cloak
+                        @click="clearSelection()"
+                        aria-label="Clear grade level filter"
+                        class="text-[11px] font-semibold text-content-muted hover:text-content-heading px-1.5 cursor-pointer"
+                    >&times;</button>
+                    <button
+                        type="button"
+                        @click="open = !open"
+                        aria-label="Toggle grade level options"
+                        class="text-content-muted hover:text-content-heading pr-2.5 pl-1 cursor-pointer"
+                    >
+                        <x-heroicon-m-chevron-down class="w-4 h-4" aria-hidden="true" />
+                    </button>
+                </div>
+
+                <div
+                    x-show="open"
+                    x-cloak
+                    class="absolute right-0 mt-1 w-full max-h-56 overflow-y-auto rounded-xl border border-surface-border bg-surface-card shadow-lg z-30 py-1 text-xs"
                 >
-                    <option value="">All Grade Levels</option>
-                    @foreach ($allGradeLevels as $gl)
-                        <option value="{{ $gl->id }}">{{ Str::title($gl->name) }}</option>
-                    @endforeach
-                </select>
+                    <button
+                        type="button"
+                        @click="clearSelection()"
+                        class="w-full px-3 py-2 text-left text-content-muted hover:bg-surface-canvas transition cursor-pointer"
+                    >
+                        All Grade Levels
+                    </button>
+                    <template x-for="opt in filteredOptions" :key="opt.id">
+                        <button
+                            type="button"
+                            @click="selectOption(opt)"
+                            :class="String(selectedId) === String(opt.id) ? 'bg-brand-tint-light text-brand-primary font-semibold' : 'text-content-heading hover:bg-surface-canvas'"
+                            class="w-full px-3 py-2 text-left transition cursor-pointer"
+                            x-text="opt.label"
+                        ></button>
+                    </template>
+                    <div x-show="filteredOptions.length === 0" class="px-3 py-2 text-content-muted">No matching grade levels</div>
+                </div>
             </div>
         @elseif ($activeTab === 'advisers')
-            <div>
-                <label for="adviser-department-filter" class="sr-only">Filter advisers by department</label>
-                <select
-                    id="adviser-department-filter"
-                    wire:model.live="adviserDepartmentFilter"
-                    class="w-full sm:w-60 text-xs bg-surface-card text-content-heading border border-surface-border rounded-xl px-3 py-2 focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition"
+            @php
+                $deptFilterOptions = $allDepartments->map(fn ($d) => [
+                    'id'    => (string) $d->id,
+                    'label' => Str::title($d->name),
+                ])->values()->all();
+            @endphp
+            <div
+                x-data="{
+                    open: false,
+                    query: '',
+                    options: @js($deptFilterOptions),
+                    selectedId: @entangle('adviserDepartmentFilter').live,
+                    get selectedLabel() {
+                        const found = this.options.find(o => String(o.id) === String(this.selectedId));
+                        return found ? found.label : '';
+                    },
+                    get filteredOptions() {
+                        const q = this.query.trim().toLowerCase();
+                        if (!q) return this.options;
+                        return this.options.filter(o => o.label.toLowerCase().includes(q));
+                    },
+                    selectOption(opt) {
+                        this.selectedId = String(opt.id);
+                        this.query = opt.label;
+                        this.open = false;
+                    },
+                    clearSelection() {
+                        this.selectedId = '';
+                        this.query = '';
+                        this.open = false;
+                    },
+                    init() {
+                        this.query = this.selectedLabel;
+                        this.$watch('selectedId', () => {
+                            if (!this.open) this.query = this.selectedLabel;
+                        });
+                    }
+                }"
+                @click.outside="open = false; query = selectedLabel"
+                @keydown.escape.window="open = false; query = selectedLabel"
+                class="relative w-full sm:w-64"
+            >
+                <label for="adviser-dept-filter-input" class="sr-only">Filter advisers by department</label>
+                <div class="relative flex items-center">
+                    <input
+                        id="adviser-dept-filter-input"
+                        type="text"
+                        x-model="query"
+                        @focus="open = true; query = ''"
+                        @input="open = true"
+                        placeholder="All Departments (type to filter)..."
+                        autocomplete="off"
+                        class="w-full text-xs bg-surface-card text-content-heading placeholder:text-content-muted border border-surface-border rounded-xl pl-3 pr-14 py-2 focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition"
+                    >
+                    <button
+                        type="button"
+                        x-show="selectedId !== ''"
+                        x-cloak
+                        @click="clearSelection()"
+                        aria-label="Clear department filter"
+                        class="text-[11px] font-semibold text-content-muted hover:text-content-heading px-1.5 cursor-pointer"
+                    >&times;</button>
+                    <button
+                        type="button"
+                        @click="open = !open"
+                        aria-label="Toggle department options"
+                        class="text-content-muted hover:text-content-heading pr-2.5 pl-1 cursor-pointer"
+                    >
+                        <x-heroicon-m-chevron-down class="w-4 h-4" aria-hidden="true" />
+                    </button>
+                </div>
+
+                <div
+                    x-show="open"
+                    x-cloak
+                    class="absolute right-0 mt-1 w-full max-h-56 overflow-y-auto rounded-xl border border-surface-border bg-surface-card shadow-lg z-30 py-1 text-xs"
                 >
-                    <option value="">All Departments</option>
-                    @foreach ($allDepartments as $dept)
-                        <option value="{{ $dept->id }}">{{ Str::title($dept->name) }}</option>
-                    @endforeach
-                </select>
+                    <button
+                        type="button"
+                        @click="clearSelection()"
+                        class="w-full px-3 py-2 text-left text-content-muted hover:bg-surface-canvas transition cursor-pointer"
+                    >
+                        All Departments
+                    </button>
+                    <template x-for="opt in filteredOptions" :key="opt.id">
+                        <button
+                            type="button"
+                            @click="selectOption(opt)"
+                            :class="String(selectedId) === String(opt.id) ? 'bg-brand-tint-light text-brand-primary font-semibold' : 'text-content-heading hover:bg-surface-canvas'"
+                            class="w-full px-3 py-2 text-left transition cursor-pointer"
+                            x-text="opt.label"
+                        ></button>
+                    </template>
+                    <div x-show="filteredOptions.length === 0" class="px-3 py-2 text-content-muted">No matching departments</div>
+                </div>
             </div>
         @endif
     </div>
 
-    {{-- Unified Data Table --}}
-    <div class="bg-surface-card border border-surface-border rounded-2xl shadow-2xs overflow-hidden">
-        <div class="overflow-x-auto">
+    {{-- Unified Data Table & Always-Visible Pagination Container --}}
+    <div class="bg-surface-card border border-surface-border rounded-2xl shadow-2xs">
+        <div
+            wire:loading.flex
+            wire:target="search,activeTab,sectionGradeFilter,adviserDepartmentFilter,perPage,previousPage,nextPage,gotoPage"
+            class="items-center justify-center gap-2 py-2.5 text-xs font-medium text-brand-primary bg-brand-tint-light border-b border-surface-border rounded-t-2xl"
+        >
+            <span>Updating {{ strtolower($currentTab['label']) }}...</span>
+        </div>
+
+        <div class="overflow-x-auto rounded-t-2xl">
             <table class="min-w-full text-left border-collapse text-xs text-content-body">
                 <thead>
                     <tr class="bg-surface-canvas border-b border-surface-border text-content-muted font-semibold uppercase text-[11px] tracking-wider">
@@ -184,7 +358,7 @@
                                     </span>
                                 </td>
                                 <td class="p-3 font-mono text-[11px] text-content-body whitespace-nowrap">{{ $row->contact_number ?: 'N/A' }}</td>
-                                <td class="p-3 text-content-body whitespace-nowrap">{{ $row->email ?: 'N/A' }}</td>
+                                <td class="p-3 text-content-body whitespace-nowrap">{{ $row->email ? Str::lower($row->email) : 'N/A' }}</td>
                             @endif
 
                             <td class="p-3 pr-4 text-right whitespace-nowrap space-x-1">
@@ -224,11 +398,72 @@
                 </tbody>
             </table>
         </div>
-    </div>
 
-    @if (method_exists($rows, 'links'))
-        <div class="pt-2">{{ $rows->links() }}</div>
-    @endif
+        {{-- Always-Visible Pagination Footer --}}
+        <div wire:key="academic-pagination-footer-{{ $activeTab }}" class="px-4 py-3 border-t border-surface-border bg-surface-canvas/50 rounded-b-2xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3 text-xs text-content-body">
+                <span>
+                    Showing
+                    <strong class="text-content-heading">{{ $rows->firstItem() ?? 0 }}</strong>
+                    to
+                    <strong class="text-content-heading">{{ $rows->lastItem() ?? 0 }}</strong>
+                    of
+                    <strong class="text-content-heading">{{ $rows->total() }}</strong>
+                    entries
+                </span>
+
+                <div class="flex items-center gap-1">
+                    <span class="text-content-muted">Show:</span>
+                    @foreach ([10, 25, 50] as $size)
+                        <button
+                            type="button"
+                            wire:click="$set('perPage', {{ $size }})"
+                            class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $size }}
+                        </button>
+                    @endforeach
+                </div>
+            </div>
+
+            @if ($rows->lastPage() > 1)
+                <nav aria-label="Pagination Navigation" class="flex items-center gap-1.5 overflow-x-auto self-start sm:self-auto">
+                    <button
+                        type="button"
+                        wire:click="previousPage('{{ $pageName }}')"
+                        wire:loading.attr="disabled"
+                        @if ($rows->onFirstPage()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $rows->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Prev
+                    </button>
+
+                    @for ($page = 1; $page <= $rows->lastPage(); $page++)
+                        <button
+                            type="button"
+                            wire:key="{{ $activeTab }}-page-btn-{{ $page }}"
+                            wire:click="gotoPage({{ $page }}, '{{ $pageName }}')"
+                            wire:loading.attr="disabled"
+                            aria-current="{{ $rows->currentPage() === $page ? 'page' : 'false' }}"
+                            class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $rows->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $page }}
+                        </button>
+                    @endfor
+
+                    <button
+                        type="button"
+                        wire:click="nextPage('{{ $pageName }}')"
+                        wire:loading.attr="disabled"
+                        @if (! $rows->hasMorePages()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $rows->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Next
+                    </button>
+                </nav>
+            @endif
+        </div>
+    </div>
 
     {{-- Unified Create / Edit Modal --}}
     @if ($showModal)

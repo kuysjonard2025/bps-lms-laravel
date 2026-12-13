@@ -48,9 +48,9 @@
         </div>
     </div>
 
-    {{-- Vendors Table --}}
+    {{-- Vendors Table & Always-Visible Pagination Footer --}}
     <div class="bg-surface-card border border-surface-border rounded-2xl shadow-2xs overflow-hidden relative">
-        <div wire:loading.flex wire:target="search,openCreateModal,openEditModal,confirmDelete,deleteVendor" class="absolute inset-0 bg-surface-card/70 backdrop-blur-2xs items-center justify-center z-10">
+        <div wire:loading.flex wire:target="search,perPage,openCreateModal,openEditModal,confirmDelete,deleteVendor" class="absolute inset-0 bg-surface-card/70 backdrop-blur-2xs items-center justify-center z-10">
             <div class="text-xs font-semibold text-content-body flex items-center gap-2">
                 <svg class="animate-spin w-4 h-4 text-brand-primary" fill="none" viewBox="0 0 24 24" aria-hidden="true">
                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
@@ -127,11 +127,70 @@
             </table>
         </div>
 
-        @if ($vendors->hasPages())
-            <div class="p-3 border-t border-surface-border bg-surface-canvas">
-                {{ $vendors->links() }}
+        {{-- Always-Visible Pagination Footer --}}
+        <div wire:key="vendors-pagination-footer" class="px-4 py-3 border-t border-surface-border bg-surface-canvas/50 rounded-b-2xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3 text-xs text-content-body">
+                <span>
+                    Showing
+                    <strong class="text-content-heading">{{ $vendors->firstItem() ?? 0 }}</strong>
+                    to
+                    <strong class="text-content-heading">{{ $vendors->lastItem() ?? 0 }}</strong>
+                    of
+                    <strong class="text-content-heading">{{ $vendors->total() }}</strong>
+                    entries
+                </span>
+
+                <div class="flex items-center gap-1">
+                    <span class="text-content-muted">Show:</span>
+                    @foreach ([10, 25, 50] as $size)
+                        <button
+                            type="button"
+                            wire:click="$set('perPage', {{ $size }})"
+                            class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $size }}
+                        </button>
+                    @endforeach
+                </div>
             </div>
-        @endif
+
+            @if ($vendors->lastPage() > 1)
+                <nav aria-label="Pagination Navigation" class="flex items-center gap-1.5 overflow-x-auto self-start sm:self-auto">
+                    <button
+                        type="button"
+                        wire:click="previousPage"
+                        wire:loading.attr="disabled"
+                        @if ($vendors->onFirstPage()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $vendors->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Prev
+                    </button>
+
+                    @for ($page = 1; $page <= $vendors->lastPage(); $page++)
+                        <button
+                            type="button"
+                            wire:key="vnd-page-btn-{{ $page }}"
+                            wire:click="gotoPage({{ $page }})"
+                            wire:loading.attr="disabled"
+                            aria-current="{{ $vendors->currentPage() === $page ? 'page' : 'false' }}"
+                            class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $vendors->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $page }}
+                        </button>
+                    @endfor
+
+                    <button
+                        type="button"
+                        wire:click="nextPage"
+                        wire:loading.attr="disabled"
+                        @if (! $vendors->hasMorePages()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $vendors->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Next
+                    </button>
+                </nav>
+            @endif
+        </div>
     </div>
 
     {{-- Create / Edit Modal --}}

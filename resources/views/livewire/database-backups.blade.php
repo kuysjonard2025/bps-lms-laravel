@@ -1,4 +1,8 @@
-<?php // resources/views/livewire/database-backups.blade.php ?>
+{{-- resources/views/livewire/database-backups.blade.php --}}
+@php
+    use Illuminate\Support\Str;
+@endphp
+
 <div
     class="space-y-6 text-content-body"
     x-data="{
@@ -88,6 +92,10 @@
             <h2 class="text-sm font-bold text-content-heading">Available Backup Archives</h2>
         </div>
 
+        <div wire:loading.flex wire:target="createBackup,deleteBackup,perPage,previousPage,nextPage,gotoPage" class="items-center justify-center gap-2 py-2.5 text-xs font-medium text-brand-primary bg-brand-tint-light border-b border-surface-border">
+            <span>Updating backup archives...</span>
+        </div>
+
         <div class="overflow-x-auto">
             <table class="w-full text-left text-xs text-content-body">
                 <thead class="bg-surface-canvas/70 text-[11px] font-semibold uppercase tracking-wider text-content-muted border-b border-surface-border">
@@ -101,7 +109,7 @@
                 <tbody class="divide-y divide-surface-border/60 bg-surface-card">
                     @forelse ($backups as $backup)
                         @php
-                            $archiveLabel = basename($backup['file_name']);
+                            $archiveLabel = Str::lower(basename((string) $backup['file_name']));
                             $createdAt = \Carbon\Carbon::createFromTimestamp($backup['last_modified']);
                         @endphp
                         <tr wire:key="backup-archive-{{ md5($backup['file_name']) }}" class="hover:bg-surface-canvas/60 transition-colors">
@@ -150,6 +158,71 @@
                     @endforelse
                 </tbody>
             </table>
+        </div>
+
+        {{-- Always-Visible Backup Archives Pagination Footer --}}
+        <div wire:key="backups-pagination-footer" class="px-4 sm:px-6 py-3 bg-surface-canvas/50 border-t border-surface-border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-content-body">
+            <div class="flex flex-wrap items-center gap-3">
+                <span>
+                    Showing
+                    <strong class="font-mono text-content-heading">{{ $backupPaginator->firstItem() ?? 0 }}</strong>
+                    to
+                    <strong class="font-mono text-content-heading">{{ $backupPaginator->lastItem() ?? 0 }}</strong>
+                    of
+                    <strong class="font-mono text-content-heading">{{ $backupPaginator->total() }}</strong>
+                    entries
+                </span>
+
+                <div class="flex items-center gap-1">
+                    <span class="text-content-muted">Show:</span>
+                    @foreach ([10, 25, 50] as $size)
+                        <button
+                            type="button"
+                            wire:click="$set('perPage', {{ $size }})"
+                            class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $size }}
+                        </button>
+                    @endforeach
+                </div>
+            </div>
+
+            @if ($backupPaginator->lastPage() > 1)
+                <nav aria-label="Database Backups Pagination" class="flex items-center gap-1.5 overflow-x-auto self-start sm:self-auto">
+                    <button
+                        type="button"
+                        wire:click="previousPage('backupsPage')"
+                        wire:loading.attr="disabled"
+                        @if ($backupPaginator->onFirstPage()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $backupPaginator->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Prev
+                    </button>
+
+                    @for ($page = 1; $page <= $backupPaginator->lastPage(); $page++)
+                        <button
+                            type="button"
+                            wire:key="bkp-page-btn-{{ $page }}"
+                            wire:click="gotoPage({{ $page }}, 'backupsPage')"
+                            wire:loading.attr="disabled"
+                            aria-current="{{ $backupPaginator->currentPage() === $page ? 'page' : 'false' }}"
+                            class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $backupPaginator->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $page }}
+                        </button>
+                    @endfor
+
+                    <button
+                        type="button"
+                        wire:click="nextPage('backupsPage')"
+                        wire:loading.attr="disabled"
+                        @if (! $backupPaginator->hasMorePages()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $backupPaginator->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Next
+                    </button>
+                </nav>
+            @endif
         </div>
     </section>
 

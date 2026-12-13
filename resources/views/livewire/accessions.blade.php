@@ -148,7 +148,7 @@
         </div>
     </section>
 
-    {{-- Data Table & Pagination Container --}}
+    {{-- Data Table & Always-Visible Pagination Container --}}
     <div class="bg-surface-card border border-surface-border rounded-2xl shadow-2xs">
         <div wire:loading.flex wire:target="search,statusFilter,perPage,previousPage,nextPage,gotoPage" class="items-center justify-center gap-2 py-2.5 text-xs font-medium text-brand-primary bg-brand-tint-light border-b border-surface-border rounded-t-2xl">
             <span>Updating accession list...</span>
@@ -176,57 +176,36 @@
                 <tbody class="divide-y divide-surface-border/70 bg-surface-card">
                     @forelse($this->accessions as $item)
                         <tr wire:key="accession-row-{{ $item->id }}" class="hover:bg-surface-canvas/70 transition-colors">
-                            <!-- 1. Accession # -->
                             <td class="px-3 sm:px-4 py-3 whitespace-nowrap font-mono font-bold text-brand-primary uppercase">
                                 {{ $item->accession_number }}
                             </td>
-
-                            <!-- 2. ISBN/ISSN -->
                             <td class="px-3 sm:px-4 py-3 whitespace-nowrap font-mono text-content-body">
                                 {{ $item->acquisition->catalog->isbn_issn ?? 'N/A' }}
                             </td>
-
-                            <!-- 3. Title -->
                             <td class="px-3 sm:px-4 py-3 whitespace-nowrap font-semibold text-content-heading">
                                 {{ isset($item->acquisition->catalog->title) ? Str::title($item->acquisition->catalog->title) : '—' }}
                             </td>
-
-                            <!-- 4. Author -->
                             <td class="px-3 sm:px-4 py-3 whitespace-nowrap text-content-heading">
                                 {{ isset($item->acquisition->catalog->author->name) ? Str::title($item->acquisition->catalog->author->name) : 'N/A' }}
                             </td>
-
-                            <!-- 5. Publisher -->
                             <td class="px-3 sm:px-4 py-3 whitespace-nowrap text-content-body">
                                 {{ isset($item->acquisition->catalog->publisher->name) ? Str::title($item->acquisition->catalog->publisher->name) : 'N/A' }}
                             </td>
-
-                            <!-- 6. Gen Reference -->
                             <td class="px-3 sm:px-4 py-3 whitespace-nowrap text-content-body">
                                 {{ isset($item->acquisition->catalog->generalReference->name) ? Str::title($item->acquisition->catalog->generalReference->name) : 'N/A' }}
                             </td>
-
-                            <!-- 7. Asset Type -->
                             <td class="px-3 sm:px-4 py-3 whitespace-nowrap text-content-body">
                                 {{ isset($item->acquisition->catalog->assetType->name) ? Str::title($item->acquisition->catalog->assetType->name) : 'N/A' }}
                             </td>
-
-                            <!-- 8. Call Number -->
                             <td class="px-3 sm:px-4 py-3 whitespace-nowrap font-mono text-brand-primary font-semibold uppercase">
                                 {{ $item->acquisition->catalog->call_number ?? 'N/A' }}
                             </td>
-
-                            <!-- 9. ACQ Ref -->
                             <td class="px-3 sm:px-4 py-3 whitespace-nowrap font-mono text-content-body uppercase">
                                 {{ $item->acquisition->acquisition_number ?? '—' }}
                             </td>
-
-                            <!-- 10. Vendor -->
                             <td class="px-3 sm:px-4 py-3 whitespace-nowrap text-content-body">
                                 {{ isset($item->acquisition->vendor->company_name) ? Str::title($item->acquisition->vendor->company_name) : 'N/A' }}
                             </td>
-
-                            <!-- 11. Condition -->
                             <td class="px-3 sm:px-4 py-3 whitespace-nowrap">
                                 <span class="px-2.5 py-0.5 text-[10px] font-semibold rounded-full uppercase {{ match($item->condition) {
                                     'new', 'good' => 'bg-brand-tint-light text-brand-primary',
@@ -236,8 +215,6 @@
                                     {{ Str::title($item->condition) }}
                                 </span>
                             </td>
-
-                            <!-- 12. Status -->
                             <td class="px-3 sm:px-4 py-3 whitespace-nowrap">
                                 <span class="px-2.5 py-0.5 text-[10px] font-semibold rounded-full uppercase {{ match($item->status) {
                                     'available', 'on loan' => 'bg-brand-tint-light text-brand-primary',
@@ -248,8 +225,6 @@
                                     {{ Str::title($item->status) }}
                                 </span>
                             </td>
-
-                            <!-- 13. Actions -->
                             <td class="px-3 sm:px-4 py-3 text-right whitespace-nowrap space-x-1">
                                 <button
                                     wire:click="openEditModal({{ $item->id }})"
@@ -302,9 +277,42 @@
                 </div>
             </div>
 
-            <div class="w-full sm:w-auto overflow-x-auto">
-                {{ $accessions->links() }}
-            </div>
+            @if ($this->accessions->lastPage() > 1)
+                <nav aria-label="Pagination Navigation" class="flex items-center gap-1.5 overflow-x-auto self-start sm:self-auto">
+                    <button
+                        type="button"
+                        wire:click="previousPage"
+                        wire:loading.attr="disabled"
+                        @if ($this->accessions->onFirstPage()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $this->accessions->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Prev
+                    </button>
+
+                    @for ($page = 1; $page <= $this->accessions->lastPage(); $page++)
+                        <button
+                            type="button"
+                            wire:key="acc-page-btn-{{ $page }}"
+                            wire:click="gotoPage({{ $page }})"
+                            wire:loading.attr="disabled"
+                            aria-current="{{ $this->accessions->currentPage() === $page ? 'page' : 'false' }}"
+                            class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $this->accessions->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $page }}
+                        </button>
+                    @endfor
+
+                    <button
+                        type="button"
+                        wire:click="nextPage"
+                        wire:loading.attr="disabled"
+                        @if (! $this->accessions->hasMorePages()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $this->accessions->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Next
+                    </button>
+                </nav>
+            @endif
         </div>
     </div>
 

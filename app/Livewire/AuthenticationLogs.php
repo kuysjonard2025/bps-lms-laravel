@@ -10,6 +10,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -24,6 +25,42 @@ class AuthenticationLogs extends Component
     public string $search = '';
     public string $eventFilter = 'all';
     public string $dateRange = 'all';
+    public int $perPage = 10;
+
+    private function ensureAuthorized(): bool
+    {
+        if (! Auth::check()) {
+            $this->dispatch('toast', message: 'Your session has expired. Please log in again.', type: 'error');
+
+            return false;
+        }
+
+        $user = Auth::user();
+        $allowedRoles = ['admin', 'super-admin', 'super_admin', 'librarian'];
+
+        $hasAccess = method_exists($user, 'hasAnyRole')
+            ? $user->hasAnyRole($allowedRoles)
+            : in_array(Str::lower(trim((string) ($user->role ?? ''))), $allowedRoles, true);
+
+        if (! $hasAccess) {
+            $this->dispatch('toast', message: 'You are not authorized to view or export authentication logs.', type: 'error');
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private function normalizeLower(?string $value, int $maxLength = 100): string
+    {
+        $clean = Str::lower(trim(strip_tags((string) $value)));
+
+        if ($maxLength > 0 && mb_strlen($clean) > $maxLength) {
+            $clean = mb_substr($clean, 0, $maxLength);
+        }
+
+        return $clean;
+    }
 
     private function likeOperator(): string
     {
@@ -32,7 +69,7 @@ class AuthenticationLogs extends Component
 
     private function parseDeviceBrowserOs(?string $userAgent): string
     {
-        $ua = strtolower((string) $userAgent);
+        $ua = Str::lower((string) $userAgent);
 
         if ($ua === '') {
             return 'Unknown';
@@ -62,27 +99,33 @@ class AuthenticationLogs extends Component
 
     public function updatedSearch(): void
     {
-        $this->search = trim(strip_tags($this->search));
-        if (mb_strlen($this->search) > 100) {
-            $this->search = mb_substr($this->search, 0, 100);
-        }
-        $this->resetPage();
+        $this->search = $this->normalizeLower($this->search);
+        $this->resetPage('authLogsPage');
+    }
+
+    public function updatedPerPage(mixed $value): void
+    {
+        $allowed = [10, 25, 50];
+        $this->perPage = in_array((int) $value, $allowed, true) ? (int) $value : 10;
+        $this->resetPage('authLogsPage');
     }
 
     public function updatedEventFilter(): void
     {
-        if (! in_array($this->eventFilter, ['all', 'login_success', 'login_failed', 'logout', 'lockout'], true)) {
-            $this->eventFilter = 'all';
-        }
-        $this->resetPage();
+        $event = Str::lower(trim($this->eventFilter));
+        $this->eventFilter = in_array($event, ['all', 'login_success', 'login_failed', 'logout', 'lockout'], true)
+            ? $event
+            : 'all';
+        $this->resetPage('authLogsPage');
     }
 
     public function updatedDateRange(): void
     {
-        if (! in_array($this->dateRange, ['all', 'today', '7_days', '30_days'], true)) {
-            $this->dateRange = 'all';
-        }
-        $this->resetPage();
+        $range = Str::lower(trim($this->dateRange));
+        $this->dateRange = in_array($range, ['all', 'today', '7_days', '30_days'], true)
+            ? $range
+            : 'all';
+        $this->resetPage('authLogsPage');
     }
 
     public function resetFilters(): void
@@ -91,7 +134,7 @@ class AuthenticationLogs extends Component
         $this->eventFilter = 'all';
         $this->dateRange = 'all';
         $this->resetErrorBag();
-        $this->resetPage();
+        $this->resetPage('authLogsPage');
     }
 
     private function validateFilters(): void
@@ -120,7 +163,8 @@ class AuthenticationLogs extends Component
     private function getFilteredLogsQuery(): Builder
     {
         $likeOperator = $this->likeOperator();
-        $term = '%' . addcslashes(trim($this->search), '%_\\') . '%';
+        $cleanSearch = $this->normalizeLower($this->search);
+        $term = '%' . addcslashes($cleanSearch, '%_\\') . '%';
 
         return AuthLog::query()
             ->with('user')
@@ -133,7 +177,7 @@ class AuthenticationLogs extends Component
                     default   => null,
                 };
             })
-            ->when(trim($this->search) !== '', function (Builder $q) use ($likeOperator, $term): void {
+            ->when($cleanSearch !== '', function (Builder $q) use ($likeOperator, $term): void {
                 $q->where(function (Builder $sub) use ($likeOperator, $term): void {
                     $sub->where('email', $likeOperator, $term)
                         ->orWhere('ip_address', $likeOperator, $term)
@@ -181,7 +225,7 @@ class AuthenticationLogs extends Component
         }
 
         if (method_exists($user, 'getFullNameAttribute') && filled($user->full_name)) {
-            return (string) $user->full_name;
+            return Str::title((string) $user->full_name);
         }
 
         $parts = array_filter([
@@ -191,22 +235,27 @@ class AuthenticationLogs extends Component
         ]);
 
         if (! empty($parts)) {
-            return trim(implode(' ', $parts) . ($user->suffix ? ' ' . $user->suffix : ''));
+            return Str::title(trim(implode(' ', $parts) . ($user->suffix ? ' ' . Str::upper((string) $user->suffix) : '')));
         }
 
-        return (string) ($user->name ?? 'Unregistered User');
+        return Str::title((string) ($user->name ?? 'Unregistered User'));
     }
 
     public function exportExcel(): ?StreamedResponse
     {
+        if (! $this->ensureAuthorized()) {
+            return null;
+        }
+
         $this->validateFilters();
 
         try {
             $filename = 'authentication-logs-' . now()->format('Y-m-d') . '.csv';
+            $cleanSearch = $this->normalizeLower($this->search);
             $logs = $this->getFilteredLogsQuery()->get();
             $stats = $this->getStats();
-            $generatedBy = Auth::user()?->name ?? 'System User';
-            $searchLabel = trim($this->search) !== '' ? trim($this->search) : 'None';
+            $generatedBy = Str::upper((string) (Auth::user()?->name ?? 'System User'));
+            $searchLabel = $cleanSearch !== '' ? $cleanSearch : 'none';
 
             return response()->stream(function () use ($logs, $stats, $generatedBy, $searchLabel): void {
                 $file = fopen('php://output', 'w');
@@ -227,11 +276,11 @@ class AuthenticationLogs extends Component
                 foreach ($logs as $log) {
                     fputcsv($file, [
                         $this->resolveLogUserName($log),
-                        (string) ($log->email ?? 'N/A'),
-                        (string) ($log->event ?? 'unknown'),
-                        (string) ($log->ip_address ?? 'N/A'),
+                        Str::lower((string) ($log->email ?? 'n/a')),
+                        Str::lower((string) ($log->event ?? 'unknown')),
+                        Str::lower((string) ($log->ip_address ?? 'n/a')),
                         $this->parseDeviceBrowserOs($log->user_agent),
-                        (string) ($log->user_agent ?? 'N/A'),
+                        Str::lower((string) ($log->user_agent ?? 'n/a')),
                         $log->logged_at ? $log->logged_at->format('Y-m-d H:i:s') : 'N/A',
                     ]);
                 }
@@ -254,6 +303,10 @@ class AuthenticationLogs extends Component
 
     public function exportPdf(): ?StreamedResponse
     {
+        if (! $this->ensureAuthorized()) {
+            return null;
+        }
+
         $this->validateFilters();
 
         try {
@@ -269,7 +322,7 @@ class AuthenticationLogs extends Component
                 'stats'       => $stats,
                 'eventFilter' => $this->eventFilter,
                 'dateRange'   => $this->dateRange,
-                'search'      => $this->search,
+                'search'      => $this->normalizeLower($this->search),
             ])->setPaper('a4', 'landscape');
 
             $filename = 'authentication-logs-' . now()->format('Y-m-d_H-i-s') . '.pdf';
@@ -297,11 +350,20 @@ class AuthenticationLogs extends Component
             'login_failed'  => 0,
             'lockouts'      => 0,
         ];
-        $logs = new LengthAwarePaginator(collect(), 0, 10);
+        $logs = new LengthAwarePaginator(collect(), 0, $this->perPage, 1, [
+            'pageName' => 'authLogsPage',
+        ]);
+
+        if (! $this->ensureAuthorized()) {
+            return view('livewire.authentication-logs', [
+                'logs'  => $logs,
+                'stats' => $stats,
+            ]);
+        }
 
         try {
             $stats = $this->getStats();
-            $logs = $this->getFilteredLogsQuery()->paginate(10);
+            $logs = $this->getFilteredLogsQuery()->paginate($this->perPage, ['*'], 'authLogsPage');
             $logs->getCollection()->transform(function (AuthLog $log): AuthLog {
                 $log->setAttribute('device_browser_os', $this->parseDeviceBrowserOs($log->user_agent));
 

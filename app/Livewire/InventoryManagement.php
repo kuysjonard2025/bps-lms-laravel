@@ -15,6 +15,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -29,6 +30,42 @@ class InventoryManagement extends Component
     public string $search = '';
     public string $assetTypeFilter = 'all';
     public string $assetTypeSearch = '';
+    public int $perPage = 10;
+
+    private function ensureAuthorized(): bool
+    {
+        if (! Auth::check()) {
+            $this->dispatch('toast', message: 'Your session has expired. Please log in again.', type: 'error');
+
+            return false;
+        }
+
+        $user = Auth::user();
+        $allowedRoles = ['admin', 'super-admin', 'librarian', 'staff'];
+
+        $hasAccess = method_exists($user, 'hasAnyRole')
+            ? $user->hasAnyRole($allowedRoles)
+            : in_array(Str::lower(trim((string) ($user->role ?? ''))), $allowedRoles, true);
+
+        if (! $hasAccess) {
+            $this->dispatch('toast', message: 'You are not authorized to export inventory reports.', type: 'error');
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private function normalizeLower(?string $value, int $maxLength = 100): string
+    {
+        $clean = Str::lower(trim(strip_tags((string) $value)));
+
+        if ($maxLength > 0 && mb_strlen($clean) > $maxLength) {
+            $clean = mb_substr($clean, 0, $maxLength);
+        }
+
+        return $clean;
+    }
 
     private function likeOperator(): string
     {
@@ -37,24 +74,25 @@ class InventoryManagement extends Component
 
     public function updatedSearch(): void
     {
-        $this->search = trim(strip_tags($this->search));
-        if (mb_strlen($this->search) > 100) {
-            $this->search = mb_substr($this->search, 0, 100);
-        }
-        $this->resetPage();
+        $this->search = $this->normalizeLower($this->search);
+        $this->resetPage('inventoryPage');
+    }
+
+    public function updatedPerPage(mixed $value): void
+    {
+        $allowed = [10, 15, 25, 50];
+        $this->perPage = in_array((int) $value, $allowed, true) ? (int) $value : 15;
+        $this->resetPage('inventoryPage');
     }
 
     public function updatedAssetTypeSearch(mixed $value): void
     {
-        $clean = trim(strip_tags((string) $value));
-        if (mb_strlen($clean) > 100) {
-            $clean = mb_substr($clean, 0, 100);
-        }
+        $clean = $this->normalizeLower((string) $value);
         $this->assetTypeSearch = $clean;
 
-        if ($clean === '' || strtoupper($clean) === 'ALL ASSET TYPES') {
+        if ($clean === '' || $clean === 'all asset types') {
             $this->assetTypeFilter = 'all';
-            $this->resetPage();
+            $this->resetPage('inventoryPage');
 
             return;
         }
@@ -66,7 +104,8 @@ class InventoryManagement extends Component
 
             if ($matched) {
                 $this->assetTypeFilter = (string) $matched->id;
-                $this->resetPage();
+                $this->assetTypeSearch = Str::title((string) $matched->name);
+                $this->resetPage('inventoryPage');
             }
         } catch (Throwable $e) {
             Log::error('Error matching asset type search: ' . $e->getMessage());
@@ -75,20 +114,22 @@ class InventoryManagement extends Component
 
     public function selectAssetType(string $typeId): void
     {
-        if ($typeId === 'all' || $typeId === '') {
+        $normalizedId = Str::lower(trim($typeId));
+
+        if ($normalizedId === 'all' || $normalizedId === '') {
             $this->assetTypeFilter = 'all';
             $this->assetTypeSearch = '';
-            $this->resetPage();
+            $this->resetPage('inventoryPage');
 
             return;
         }
 
         try {
-            $type = AssetType::query()->find($typeId);
+            $type = AssetType::query()->find($normalizedId);
             if ($type) {
                 $this->assetTypeFilter = (string) $type->id;
-                $this->assetTypeSearch = strtoupper((string) $type->name);
-                $this->resetPage();
+                $this->assetTypeSearch = Str::title((string) $type->name);
+                $this->resetPage('inventoryPage');
             }
         } catch (Throwable $e) {
             Log::error('Error selecting asset type filter: ' . $e->getMessage());
@@ -102,7 +143,7 @@ class InventoryManagement extends Component
         $this->assetTypeFilter = 'all';
         $this->assetTypeSearch = '';
         $this->resetErrorBag();
-        $this->resetPage();
+        $this->resetPage('inventoryPage');
     }
 
     private function validateFilters(): void
@@ -138,7 +179,8 @@ class InventoryManagement extends Component
     {
         $likeOperator = $this->likeOperator();
         $damagedConditions = ['minor damaged', 'minor damage', 'severe damaged', 'damaged'];
-        $term = '%' . addcslashes(trim($this->search), '%_\\') . '%';
+        $cleanSearch = $this->normalizeLower($this->search);
+        $term = '%' . addcslashes($cleanSearch, '%_\\') . '%';
 
         return Catalog::query()
             ->with(['author', 'assetType'])
@@ -201,7 +243,7 @@ class InventoryManagement extends Component
                 'total_received_quantity'
             )
             ->when($this->assetTypeFilter !== 'all', fn (Builder $q) => $q->where('catalogs.asset_type_id', $this->assetTypeFilter))
-            ->when(trim($this->search) !== '', function (Builder $q) use ($likeOperator, $term): void {
+            ->when($cleanSearch !== '', function (Builder $q) use ($likeOperator, $term): void {
                 $q->where(function (Builder $sub) use ($likeOperator, $term): void {
                     $sub->where('catalogs.title', $likeOperator, $term)
                         ->orWhere('catalogs.isbn_issn', $likeOperator, $term)
@@ -243,20 +285,25 @@ class InventoryManagement extends Component
 
     public function exportExcel(): ?StreamedResponse
     {
+        if (! $this->ensureAuthorized()) {
+            return null;
+        }
+
         $this->validateFilters();
 
         try {
             $filename = 'inventory-summary-' . now()->format('Y-m-d') . '.csv';
+            $cleanSearch = $this->normalizeLower($this->search);
 
             $catalogs = $this->getInventoryQuery()->get();
             $stats = $this->getSystemStats();
-            $searchFilterText = trim($this->search) !== ''
-                ? strtoupper("TITLE/AUTHOR/ISBN/ACCESSION: '" . trim($this->search) . "'")
+            $searchFilterText = $cleanSearch !== ''
+                ? Str::upper("TITLE/AUTHOR/ISBN/ACCESSION: '" . $cleanSearch . "'")
                 : 'NONE (ALL APPLIED)';
             $assetTypeText = $this->assetTypeFilter === 'all'
                 ? 'ALL'
-                : strtoupper((string) (AssetType::query()->find($this->assetTypeFilter)?->name ?? 'UNKNOWN'));
-            $generatedBy = strtoupper((string) (Auth::user()?->name ?? 'SYSTEM USER'));
+                : Str::upper((string) (AssetType::query()->find($this->assetTypeFilter)?->name ?? 'UNKNOWN'));
+            $generatedBy = Str::upper((string) (Auth::user()?->name ?? 'SYSTEM USER'));
 
             return response()->stream(function () use ($catalogs, $stats, $searchFilterText, $assetTypeText, $generatedBy): void {
                 $file = fopen('php://output', 'w');
@@ -264,7 +311,7 @@ class InventoryManagement extends Component
 
                 fputcsv($file, ['TFVC LIBRARY MANAGEMENT SYSTEM']);
                 fputcsv($file, ['INVENTORY SUMMARY REPORT']);
-                fputcsv($file, ['GENERATED ON: ' . strtoupper(now()->format('F d, Y h:i A')), '', '', '', '', '', '', '', '', 'GENERATED BY: ' . $generatedBy]);
+                fputcsv($file, ['GENERATED ON: ' . Str::upper(now()->format('F d, Y h:i A')), '', '', '', '', '', '', '', '', 'GENERATED BY: ' . $generatedBy]);
                 fputcsv($file, ['SEARCH FILTER: ' . $searchFilterText, '', '', '', '', '', '', '', '', 'ASSET TYPE FILTER: ' . $assetTypeText]);
                 fputcsv($file, []);
 
@@ -292,9 +339,9 @@ class InventoryManagement extends Component
                     $unaccessionedCopies = max(0, $totalStock - $accessionedCopies);
 
                     fputcsv($file, [
-                        strtoupper(html_entity_decode(strip_tags((string) $catalog->title . ($catalog->isbn_issn ? ' (ISBN: ' . $catalog->isbn_issn . ')' : '')))),
-                        strtoupper(html_entity_decode(strip_tags((string) ($catalog->author?->name ?? 'UNKNOWN AUTHOR')))),
-                        strtoupper(html_entity_decode(strip_tags((string) ($catalog->assetType?->name ?? 'STANDARD')))),
+                        Str::upper(html_entity_decode(strip_tags((string) $catalog->title . ($catalog->isbn_issn ? ' (ISBN: ' . $catalog->isbn_issn . ')' : '')))),
+                        Str::upper(html_entity_decode(strip_tags((string) ($catalog->author?->name ?? 'UNKNOWN AUTHOR')))),
+                        Str::upper(html_entity_decode(strip_tags((string) ($catalog->assetType?->name ?? 'STANDARD')))),
                         $totalStock,
                         $accessionedCopies,
                         $unaccessionedCopies,
@@ -327,13 +374,18 @@ class InventoryManagement extends Component
 
     public function exportPdf(): ?StreamedResponse
     {
+        if (! $this->ensureAuthorized()) {
+            return null;
+        }
+
         $this->validateFilters();
 
         try {
+            $cleanSearch = $this->normalizeLower($this->search);
             $catalogs = $this->getInventoryQuery()->get();
             $stats = $this->getSystemStats();
-            $searchFilterText = trim($this->search) !== ''
-                ? strtoupper("TITLE/AUTHOR/ISBN/ACCESSION: '" . trim($this->search) . "'")
+            $searchFilterText = $cleanSearch !== ''
+                ? Str::upper("TITLE/AUTHOR/ISBN/ACCESSION: '" . $cleanSearch . "'")
                 : 'NONE (ALL APPLIED)';
 
             $pdf = Pdf::loadView('pdf.inventory-summary', [
@@ -361,7 +413,9 @@ class InventoryManagement extends Component
     #[Title('Inventory Summary')]
     public function render()
     {
-        $catalogs = new ConcreteLengthAwarePaginator(collect(), 0, 15);
+        $catalogs = new ConcreteLengthAwarePaginator(collect(), 0, $this->perPage, 1, [
+            'pageName' => 'inventoryPage',
+        ]);
         $assetTypes = new Collection();
         $stats = [
             'total_accessioned'   => 0,
@@ -376,7 +430,7 @@ class InventoryManagement extends Component
         ];
 
         try {
-            $catalogs = $this->getInventoryQuery()->paginate(15);
+            $catalogs = $this->getInventoryQuery()->paginate($this->perPage, ['*'], 'inventoryPage');
             $assetTypes = AssetType::query()->orderBy('name')->get();
             $stats = $this->getSystemStats();
         } catch (Throwable $e) {

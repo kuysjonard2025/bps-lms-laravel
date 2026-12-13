@@ -1,4 +1,8 @@
-<?php // resources/views/livewire/authentication-logs.blade.php ?>
+{{-- resources/views/livewire/authentication-logs.blade.php --}}
+@php
+    use Illuminate\Support\Str;
+@endphp
+
 <div class="space-y-6 text-content-body">
     {{-- Header Card with Inline Search, Filters & Export Actions --}}
     <section aria-label="Authentication logs header and filters" class="bg-surface-card p-5 sm:p-6 rounded-2xl border border-surface-border shadow-2xs flex flex-col xl:flex-row xl:items-center justify-between gap-4">
@@ -165,6 +169,10 @@
 
     {{-- Main Table Card --}}
     <section aria-label="Authentication audit log table" class="bg-surface-card rounded-2xl border border-surface-border shadow-2xs overflow-hidden">
+        <div wire:loading.flex wire:target="search,eventFilter,dateRange,perPage,previousPage,nextPage,gotoPage,resetFilters" class="items-center justify-center gap-2 py-2.5 text-xs font-medium text-brand-primary bg-brand-tint-light border-b border-surface-border">
+            <span>Updating authentication logs...</span>
+        </div>
+
         <div class="overflow-x-auto">
             <table class="w-full text-left text-xs text-content-body">
                 <thead class="bg-surface-canvas/70 text-[11px] font-semibold uppercase tracking-wider text-content-muted border-b border-surface-border">
@@ -179,20 +187,22 @@
                 <tbody class="divide-y divide-surface-border/60 bg-surface-card">
                     @forelse ($logs as $log)
                         @php
-                            $displayUser = $log->user
+                            $rawUserName = $log->user
                                 ? (method_exists($log->user, 'getFullNameAttribute') && filled($log->user->full_name)
                                     ? $log->user->full_name
                                     : ($log->user->name ?? 'Registered User'))
                                 : 'Unregistered User';
+                            $displayUser = Str::title((string) $rawUserName);
+                            $eventLower = Str::lower((string) ($log->event ?? ''));
                         @endphp
                         <tr wire:key="auth-log-{{ $log->id }}" class="hover:bg-surface-canvas/60 transition-colors">
                             <td class="px-5 py-3.5">
                                 <div class="font-semibold text-content-heading">{{ $displayUser }}</div>
-                                <div class="text-[11px] text-content-muted font-mono mt-0.5">{{ $log->email ?? '—' }}</div>
+                                <div class="text-[11px] text-content-muted font-mono mt-0.5">{{ $log->email ? Str::lower((string) $log->email) : '—' }}</div>
                             </td>
 
                             <td class="px-4 py-3.5 whitespace-nowrap">
-                                @switch($log->event)
+                                @switch($eventLower)
                                     @case('login_success')
                                         <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-brand-tint-light text-brand-primary">
                                             Success
@@ -215,13 +225,13 @@
                                         @break
                                     @default
                                         <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-surface-canvas text-content-heading">
-                                            {{ $log->event ?? 'Event' }}
+                                            {{ $eventLower !== '' ? Str::upper(str_replace('_', ' ', $eventLower)) : 'Event' }}
                                         </span>
                                 @endswitch
                             </td>
 
                             <td class="px-4 py-3.5 whitespace-nowrap font-mono text-content-body">
-                                {{ $log->ip_address ?? '—' }}
+                                {{ $log->ip_address ? Str::upper((string) $log->ip_address) : '—' }}
                             </td>
 
                             <td class="px-4 py-3.5 whitespace-nowrap" title="{{ $log->user_agent }}">
@@ -245,19 +255,69 @@
             </table>
         </div>
 
-        @if (method_exists($logs, 'total') && $logs->total() > 0)
-            <div class="px-5 py-3.5 bg-surface-canvas/50 border-t border-surface-border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-content-muted">
-                <div>
-                    Showing <span class="font-semibold font-mono text-content-heading">{{ $logs->firstItem() }}</span>
-                    to <span class="font-semibold font-mono text-content-heading">{{ $logs->lastItem() }}</span>
-                    of <span class="font-semibold font-mono text-content-heading">{{ $logs->total() }}</span> results
+        {{-- Always-Visible Authentication Logs Pagination Footer --}}
+        <div wire:key="auth-logs-pagination-footer" class="px-4 sm:px-6 py-3 bg-surface-canvas/50 border-t border-surface-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-content-body">
+            <div class="flex flex-wrap items-center gap-3">
+                <span>
+                    Showing
+                    <strong class="font-mono text-content-heading">{{ $logs->firstItem() ?? 0 }}</strong>
+                    to
+                    <strong class="font-mono text-content-heading">{{ $logs->lastItem() ?? 0 }}</strong>
+                    of
+                    <strong class="font-mono text-content-heading">{{ $logs->total() }}</strong>
+                    entries
+                </span>
+
+                <div class="flex items-center gap-1">
+                    <span class="text-content-muted">Show:</span>
+                    @foreach ([10, 25, 50] as $size)
+                        <button
+                            type="button"
+                            wire:click="$set('perPage', {{ $size }})"
+                            class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $size }}
+                        </button>
+                    @endforeach
                 </div>
-                @if ($logs->hasPages())
-                    <div>
-                        {{ $logs->links() }}
-                    </div>
-                @endif
             </div>
-        @endif
+
+            @if ($logs->lastPage() > 1)
+                <nav aria-label="Authentication Logs Pagination" class="flex items-center gap-1.5 overflow-x-auto self-start sm:self-auto">
+                    <button
+                        type="button"
+                        wire:click="previousPage('authLogsPage')"
+                        wire:loading.attr="disabled"
+                        @if ($logs->onFirstPage()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $logs->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Prev
+                    </button>
+
+                    @for ($page = 1; $page <= $logs->lastPage(); $page++)
+                        <button
+                            type="button"
+                            wire:key="alog-page-btn-{{ $page }}"
+                            wire:click="gotoPage({{ $page }}, 'authLogsPage')"
+                            wire:loading.attr="disabled"
+                            aria-current="{{ $logs->currentPage() === $page ? 'page' : 'false' }}"
+                            class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $logs->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $page }}
+                        </button>
+                    @endfor
+
+                    <button
+                        type="button"
+                        wire:click="nextPage('authLogsPage')"
+                        wire:loading.attr="disabled"
+                        @if (! $logs->hasMorePages()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $logs->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Next
+                    </button>
+                </nav>
+            @endif
+        </div>
     </section>
 </div>

@@ -1,4 +1,4 @@
-<?php // resources/views/livewire/registrations/patrons-tab.blade.php ?>
+{{-- resources/views/livewire/registrations/patrons-tab.blade.php --}}
 @php
     use Illuminate\Support\Str;
 @endphp
@@ -19,13 +19,13 @@
                 <button
                     wire:click="$set('search', '')"
                     type="button"
-                    class="absolute right-2.5 top-2 text-content-muted hover:text-content-heading text-xs cursor-pointer"
+                    class="absolute right-2.5 top-2 text-content-muted hover:text-content-heading text-xs cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
                     aria-label="Clear search"
                 >&times;</button>
             @endif
         </div>
 
-        <div class="flex items-center gap-2 w-full sm:w-auto">
+        <div class="flex items-center gap-2 w-full sm:w-auto flex-wrap">
             <button
                 type="button"
                 wire:click="exportExcel"
@@ -52,7 +52,7 @@
                 wire:click="openCreatePatronModal"
                 wire:loading.attr="disabled"
                 wire:target="openCreatePatronModal"
-                class="flex-1 sm:flex-none px-4 py-2 bg-brand-primary hover:bg-brand-primary-hover text-white rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
+                class="flex-1 sm:flex-none px-4 py-2 bg-brand-primary hover:bg-brand-primary-hover text-white rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/20"
             >
                 <x-heroicon-o-plus class="w-4 h-4" aria-hidden="true" />
                 <span>Register Patron</span>
@@ -60,8 +60,12 @@
         </div>
     </div>
 
-    <div class="bg-surface-card shadow-2xs rounded-2xl border border-surface-border overflow-hidden">
-        <div class="overflow-x-auto">
+    <div class="bg-surface-card shadow-2xs rounded-2xl border border-surface-border">
+        <div wire:loading.flex wire:target="search,perPage,previousPage,nextPage,gotoPage" class="items-center justify-center gap-2 py-2.5 text-xs font-medium text-brand-primary bg-brand-tint-light border-b border-surface-border rounded-t-2xl">
+            <span>Updating registered patrons...</span>
+        </div>
+
+        <div class="overflow-x-auto rounded-t-2xl">
             <table class="min-w-full text-left text-xs text-content-body">
                 <thead class="bg-surface-canvas border-b border-surface-border text-[11px] uppercase font-semibold tracking-wider text-content-muted">
                     <tr>
@@ -118,7 +122,7 @@
                                 @endif
                             </td>
                             <td class="px-4 py-3 font-mono text-content-heading font-medium whitespace-nowrap">{{ $patron->contact_number }}</td>
-                            <td class="px-4 py-3 text-content-heading font-medium whitespace-nowrap">{{ $patron->email ?: 'N/A' }}</td>
+                            <td class="px-4 py-3 text-content-heading font-medium whitespace-nowrap">{{ $patron->email ? Str::lower($patron->email) : 'N/A' }}</td>
                             <td class="px-4 py-3 max-w-xs truncate whitespace-nowrap" title="{{ $patron->address ? Str::title($patron->address) : 'N/A' }}">
                                 {{ $patron->address ? Str::title($patron->address) : 'N/A' }}
                             </td>
@@ -130,8 +134,8 @@
                                 } }}">{{ strtoupper($patron->status) }}</span>
                             </td>
                             <td class="px-4 py-3 text-right space-x-1 whitespace-nowrap">
-                                <button type="button" wire:click="openEditPatronModal({{ $patron->id }})" class="text-brand-primary hover:bg-brand-tint-light font-semibold text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer">Edit</button>
-                                <button type="button" wire:click="confirmDelete({{ $patron->id }})" class="text-brand-secondary hover:bg-brand-secondary/10 font-semibold text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer">Delete</button>
+                                <button type="button" wire:click="openEditPatronModal({{ $patron->id }})" class="text-brand-primary hover:bg-brand-tint-light font-semibold text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary">Edit</button>
+                                <button type="button" wire:click="confirmDelete({{ $patron->id }})" class="text-brand-secondary hover:bg-brand-secondary/10 font-semibold text-xs px-2.5 py-1.5 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-secondary">Delete</button>
                             </td>
                         </tr>
                     @empty
@@ -145,13 +149,76 @@
                 </tbody>
             </table>
         </div>
-        <div class="p-3 border-t border-surface-border bg-surface-canvas">
-            {{ $patrons->links() }}
+
+        {{-- Always-Visible Pagination Footer --}}
+        <div wire:key="patrons-pagination-footer" class="px-4 py-3 border-t border-surface-border bg-surface-canvas/50 rounded-b-2xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3 text-xs text-content-body">
+                <span>
+                    Showing
+                    <strong class="text-content-heading">{{ $patrons->firstItem() ?? 0 }}</strong>
+                    to
+                    <strong class="text-content-heading">{{ $patrons->lastItem() ?? 0 }}</strong>
+                    of
+                    <strong class="text-content-heading">{{ $patrons->total() }}</strong>
+                    entries
+                </span>
+
+                <div class="flex items-center gap-1">
+                    <span class="text-content-muted">Show:</span>
+                    @foreach ([10, 25, 50] as $size)
+                        <button
+                            type="button"
+                            wire:click="$set('perPage', {{ $size }})"
+                            class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $size }}
+                        </button>
+                    @endforeach
+                </div>
+            </div>
+
+            @if ($patrons->lastPage() > 1)
+                <nav aria-label="Pagination Navigation" class="flex items-center gap-1.5 overflow-x-auto self-start sm:self-auto">
+                    <button
+                        type="button"
+                        wire:click="previousPage('patronsPage')"
+                        wire:loading.attr="disabled"
+                        @if ($patrons->onFirstPage()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $patrons->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Prev
+                    </button>
+
+                    @for ($page = 1; $page <= $patrons->lastPage(); $page++)
+                        <button
+                            type="button"
+                            wire:key="pt-page-btn-{{ $page }}"
+                            wire:click="gotoPage({{ $page }}, 'patronsPage')"
+                            wire:loading.attr="disabled"
+                            aria-current="{{ $patrons->currentPage() === $page ? 'page' : 'false' }}"
+                            class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $patrons->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $page }}
+                        </button>
+                    @endfor
+
+                    <button
+                        type="button"
+                        wire:click="nextPage('patronsPage')"
+                        wire:loading.attr="disabled"
+                        @if (! $patrons->hasMorePages()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $patrons->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Next
+                    </button>
+                </nav>
+            @endif
         </div>
     </div>
 
     @if($showPatronModal)
         @php
+            $typeOpts = $patronTypes->map(fn($t) => ['id' => $t->id, 'label' => strtoupper($t->name)])->values()->all();
             $deptOpts = $allDepartments->map(fn($d) => ['id' => $d->id, 'label' => strtoupper($d->name)])->values()->all();
             $gradeOpts = $availableGradeLevels->map(fn($g) => ['id' => $g->id, 'label' => Str::title($g->name)])->values()->all();
             $sectionOpts = $availableSections->map(fn($s) => ['id' => $s->id, 'label' => Str::title($s->name)])->values()->all();
@@ -220,16 +287,18 @@
                     </div>
 
                     <div class="grid grid-cols-1 {{ $isStudentType ? 'md:grid-cols-4' : 'md:grid-cols-2' }} gap-4">
-                        <div>
-                            <label for="p_patron_type_id" class="block text-xs font-semibold text-content-heading mb-1">Patron Type <span class="text-brand-secondary">*</span></label>
-                            <select id="p_patron_type_id" wire:model.live="p_patron_type_id" class="w-full px-3 py-2 bg-surface-canvas border rounded-xl text-xs text-content-heading uppercase focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none @error('p_patron_type_id') border-brand-secondary @else border-surface-border @enderror">
-                                <option value="">SELECT PATRON TYPE</option>
-                                @foreach($patronTypes as $type)
-                                    <option value="{{ $type->id }}">{{ strtoupper($type->name) }}</option>
-                                @endforeach
-                            </select>
-                            @error('p_patron_type_id') <span class="text-brand-secondary text-[11px] mt-1 block font-medium">{{ $message }}</span> @enderror
-                        </div>
+                        <livewire:registrations.searchable-combobox
+                            wire:model.live="p_patron_type_id"
+                            wire:key="pt-combo-type-{{ $patronIdBeingEdited ?? 'new' }}"
+                            :options="$typeOpts"
+                            label="Patron Type"
+                            placeholder="Select Patron Type"
+                            search-placeholder="Type to search patron type..."
+                            empty-text="No patron types found."
+                            :required="true"
+                            :uppercase="true"
+                            error-key="p_patron_type_id"
+                        />
 
                         <livewire:registrations.searchable-combobox
                             wire:model.live="p_department_id"
@@ -366,7 +435,7 @@
                 </div>
                 <div>
                     <h2 id="pt-delete-modal-title" class="text-sm sm:text-base font-bold text-content-heading">Confirm Deletion</h2>
-                    <p class="text-xs text-content-body mt-1">Are You Sure You Want To Delete This Patron Record? This Action Cannot Be Undone.</p>
+                    <p class="text-xs text-content-body mt-1">Are you sure you want to delete this patron record? This action cannot be undone.</p>
                 </div>
                 <div class="flex flex-col-reverse sm:flex-row justify-center gap-2 sm:gap-3 pt-2">
                     <button type="button" wire:click="$set('showDeleteModal', false)" class="w-full sm:w-auto px-4 py-2 bg-surface-canvas border border-surface-border rounded-xl text-xs font-semibold text-content-body hover:text-content-heading cursor-pointer">Cancel</button>

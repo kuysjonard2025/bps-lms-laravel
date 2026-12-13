@@ -1,4 +1,4 @@
-<?php // resources/views/livewire/patron-logs.blade.php ?>
+{{-- resources/views/livewire/patron-logs.blade.php --}}
 @php
     use Illuminate\Support\Str;
     use Carbon\Carbon;
@@ -203,6 +203,10 @@
         </section>
 
         <div class="rounded-2xl border border-surface-border bg-surface-card shadow-2xs overflow-hidden">
+            <div wire:loading.flex wire:target="search,filterDate,filterStatus,perPage,previousPage,nextPage,gotoPage" class="items-center justify-center gap-2 py-2.5 text-xs font-medium text-brand-primary bg-brand-tint-light border-b border-surface-border">
+                <span>Updating attendance logs...</span>
+            </div>
+
             <div class="overflow-x-auto">
                 <table class="min-w-full text-left border-collapse text-xs text-content-body">
                     <thead>
@@ -225,7 +229,7 @@
                             @php
                                 $patron = $log->patron;
                                 $fullName = $patron
-                                    ? Str::title(trim("{$patron->first_name} {$patron->middle_name} {$patron->last_name}")) . ($patron->suffix ? ' ' . strtoupper($patron->suffix) : '')
+                                    ? Str::title(trim("{$patron->first_name} {$patron->middle_name} {$patron->last_name}")) . ($patron->suffix ? ' ' . strtoupper((string) $patron->suffix) : '')
                                     : 'Deleted Patron';
                             @endphp
                             <tr wire:key="patron-log-{{ $log->id }}" class="hover:bg-surface-canvas/70 transition-colors">
@@ -233,20 +237,20 @@
                                     {{ Carbon::parse($log->log_date)->format('M d, Y') }}
                                 </td>
                                 <td class="px-4 py-3 font-mono font-semibold text-brand-primary whitespace-nowrap">
-                                    {{ $patron?->school_id ?: '-' }}
+                                    {{ $patron?->school_id ? strtoupper((string) $patron->school_id) : '-' }}
                                 </td>
                                 <td class="px-4 py-3 font-semibold text-content-heading whitespace-nowrap">
                                     {{ $fullName }}
                                 </td>
                                 <td class="px-4 py-3 whitespace-nowrap">
                                     <span class="inline-flex items-center rounded-full bg-surface-canvas border border-surface-border px-2.5 py-0.5 text-[11px] font-medium text-content-body">
-                                        {{ $patron?->patronType?->name ? Str::title($patron->patronType->name) : 'N/A' }}
+                                        {{ $patron?->patronType?->name ? Str::title((string) $patron->patronType->name) : 'N/A' }}
                                     </span>
                                 </td>
                                 <td class="px-4 py-3 whitespace-nowrap">
                                     @if($patron?->department)
                                         <span class="font-medium text-content-heading">
-                                            {{ Str::title($patron->department->name) }}
+                                            {{ Str::title((string) $patron->department->name) }}
                                         </span>
                                     @else
                                         <span class="text-content-muted">N/A</span>
@@ -254,14 +258,14 @@
                                 </td>
                                 <td class="px-4 py-3 whitespace-nowrap text-content-body">
                                     @if($patron?->gradeLevel)
-                                        {{ Str::title($patron->gradeLevel->name) }}
+                                        {{ Str::title((string) $patron->gradeLevel->name) }}
                                     @else
                                         <span class="text-content-muted">N/A</span>
                                     @endif
                                 </td>
                                 <td class="px-4 py-3 whitespace-nowrap text-content-body">
                                     @if($patron?->section)
-                                        {{ Str::title($patron->section->name) }}
+                                        {{ Str::title((string) $patron->section->name) }}
                                     @else
                                         <span class="text-content-muted">N/A</span>
                                     @endif
@@ -314,13 +318,72 @@
                     </tbody>
                 </table>
             </div>
-        </div>
 
-        @if (method_exists($logs, 'links'))
-            <div class="pt-1">
-                {{ $logs->links() }}
+            {{-- Always-Visible Pagination Footer --}}
+            <div wire:key="patron-logs-pagination-footer" class="px-4 sm:px-6 py-3 border-t border-surface-border bg-surface-canvas/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-3 text-xs text-content-body">
+                    <span>
+                        Showing
+                        <strong class="text-content-heading">{{ $logs->firstItem() ?? 0 }}</strong>
+                        to
+                        <strong class="text-content-heading">{{ $logs->lastItem() ?? 0 }}</strong>
+                        of
+                        <strong class="text-content-heading">{{ $logs->total() }}</strong>
+                        entries
+                    </span>
+
+                    <div class="flex items-center gap-1">
+                        <span class="text-content-muted">Show:</span>
+                        @foreach ([10, 25, 50] as $size)
+                            <button
+                                type="button"
+                                wire:click="$set('perPage', {{ $size }})"
+                                class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                            >
+                                {{ $size }}
+                            </button>
+                        @endforeach
+                    </div>
+                </div>
+
+                @if ($logs->lastPage() > 1)
+                    <nav aria-label="Pagination Navigation" class="flex items-center gap-1.5 overflow-x-auto self-start sm:self-auto">
+                        <button
+                            type="button"
+                            wire:click="previousPage('patronLogsPage')"
+                            wire:loading.attr="disabled"
+                            @if ($logs->onFirstPage()) disabled @endif
+                            class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $logs->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                        >
+                            Prev
+                        </button>
+
+                        @for ($page = 1; $page <= $logs->lastPage(); $page++)
+                            <button
+                                type="button"
+                                wire:key="pl-page-btn-{{ $page }}"
+                                wire:click="gotoPage({{ $page }}, 'patronLogsPage')"
+                                wire:loading.attr="disabled"
+                                aria-current="{{ $logs->currentPage() === $page ? 'page' : 'false' }}"
+                                class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $logs->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                            >
+                                {{ $page }}
+                            </button>
+                        @endfor
+
+                        <button
+                            type="button"
+                            wire:click="nextPage('patronLogsPage')"
+                            wire:loading.attr="disabled"
+                            @if (! $logs->hasMorePages()) disabled @endif
+                            class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $logs->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                        >
+                            Next
+                        </button>
+                    </nav>
+                @endif
             </div>
-        @endif
+        </div>
     </div>
 
     {{-- Manual Checkout Confirmation Modal --}}

@@ -11,6 +11,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -26,6 +27,42 @@ class UserActivityLogs extends Component
     public string $eventFilter = 'all';
     public string $moduleFilter = 'all';
     public string $moduleSearch = '';
+    public int $perPage = 10;
+
+    private function ensureAuthorized(): bool
+    {
+        if (! Auth::check()) {
+            $this->dispatch('toast', message: 'Your session has expired. Please log in again.', type: 'error');
+
+            return false;
+        }
+
+        $user = Auth::user();
+        $allowedRoles = ['admin', 'super-admin', 'super_admin', 'librarian'];
+
+        $hasAccess = method_exists($user, 'hasAnyRole')
+            ? $user->hasAnyRole($allowedRoles)
+            : in_array(Str::lower(trim((string) ($user->role ?? ''))), $allowedRoles, true);
+
+        if (! $hasAccess) {
+            $this->dispatch('toast', message: 'You are not authorized to view or export user activity logs.', type: 'error');
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private function normalizeLower(?string $value, int $maxLength = 100): string
+    {
+        $clean = Str::lower(trim(strip_tags((string) $value)));
+
+        if ($maxLength > 0 && mb_strlen($clean) > $maxLength) {
+            $clean = mb_substr($clean, 0, $maxLength);
+        }
+
+        return $clean;
+    }
 
     private function likeOperator(): string
     {
@@ -34,7 +71,7 @@ class UserActivityLogs extends Component
 
     private function parseDeviceBrowserOs(?string $userAgent): string
     {
-        $ua = strtolower((string) $userAgent);
+        $ua = Str::lower((string) $userAgent);
 
         if ($ua === '') {
             return 'Unknown';
@@ -64,46 +101,50 @@ class UserActivityLogs extends Component
 
     public function updatedSearch(): void
     {
-        $this->search = trim(strip_tags($this->search));
-        if (mb_strlen($this->search) > 100) {
-            $this->search = mb_substr($this->search, 0, 100);
-        }
-        $this->resetPage();
+        $this->search = $this->normalizeLower($this->search);
+        $this->resetPage('activityLogsPage');
+    }
+
+    public function updatedPerPage(mixed $value): void
+    {
+        $allowed = [10, 25, 50];
+        $this->perPage = in_array((int) $value, $allowed, true) ? (int) $value : 10;
+        $this->resetPage('activityLogsPage');
     }
 
     public function updatedEventFilter(): void
     {
-        if (! in_array($this->eventFilter, ['all', 'created', 'updated', 'deleted'], true)) {
-            $this->eventFilter = 'all';
-        }
-        $this->resetPage();
+        $event = Str::lower(trim($this->eventFilter));
+        $this->eventFilter = in_array($event, ['all', 'created', 'updated', 'deleted'], true)
+            ? $event
+            : 'all';
+        $this->resetPage('activityLogsPage');
     }
 
     public function updatedModuleSearch(mixed $value): void
     {
-        $clean = trim(strip_tags((string) $value));
-        if (mb_strlen($clean) > 100) {
-            $clean = mb_substr($clean, 0, 100);
-        }
+        $clean = $this->normalizeLower((string) $value);
         $this->moduleSearch = $clean;
 
-        if ($clean === '' || strtoupper($clean) === 'ALL MODULES') {
+        if ($clean === '' || $clean === 'all modules') {
             $this->moduleFilter = 'all';
-            $this->resetPage();
+            $this->resetPage('activityLogsPage');
 
             return;
         }
 
         try {
+            $term = '%' . addcslashes($clean, '%_\\') . '%';
             $matched = ActivityLog::query()
                 ->whereNotNull('log_name')
                 ->where('log_name', '!=', '')
-                ->where('log_name', $this->likeOperator(), $clean)
+                ->where('log_name', $this->likeOperator(), $term)
                 ->value('log_name');
 
             if ($matched) {
-                $this->moduleFilter = (string) $matched;
-                $this->resetPage();
+                $this->moduleFilter = Str::lower((string) $matched);
+                $this->moduleSearch = Str::title(str_replace(['_', '-'], ' ', (string) $matched));
+                $this->resetPage('activityLogsPage');
             }
         } catch (Throwable $e) {
             Log::error('Error matching activity module search: ' . $e->getMessage());
@@ -112,19 +153,19 @@ class UserActivityLogs extends Component
 
     public function selectModule(string $module): void
     {
-        $clean = trim(strip_tags($module));
+        $clean = $this->normalizeLower($module);
 
-        if ($clean === '' || $clean === 'all' || strtoupper($clean) === 'ALL MODULES') {
+        if ($clean === '' || $clean === 'all' || $clean === 'all modules') {
             $this->moduleFilter = 'all';
             $this->moduleSearch = '';
-            $this->resetPage();
+            $this->resetPage('activityLogsPage');
 
             return;
         }
 
         $this->moduleFilter = $clean;
-        $this->moduleSearch = ucfirst($clean);
-        $this->resetPage();
+        $this->moduleSearch = Str::title(str_replace(['_', '-'], ' ', $clean));
+        $this->resetPage('activityLogsPage');
     }
 
     public function resetFilters(): void
@@ -134,7 +175,7 @@ class UserActivityLogs extends Component
         $this->moduleFilter = 'all';
         $this->moduleSearch = '';
         $this->resetErrorBag();
-        $this->resetPage();
+        $this->resetPage('activityLogsPage');
     }
 
     private function validateFilters(): void
@@ -165,13 +206,15 @@ class UserActivityLogs extends Component
     private function getFilteredLogsQuery(): Builder
     {
         $likeOperator = $this->likeOperator();
-        $term = '%' . addcslashes(trim($this->search), '%_\\') . '%';
+        $cleanSearch = $this->normalizeLower($this->search);
+        $cleanModule = $this->normalizeLower($this->moduleFilter);
+        $term = '%' . addcslashes($cleanSearch, '%_\\') . '%';
 
         return ActivityLog::query()
             ->with('user')
             ->when($this->eventFilter !== 'all', fn (Builder $q) => $q->where('event', $this->eventFilter))
-            ->when($this->moduleFilter !== 'all', fn (Builder $q) => $q->where('log_name', $this->moduleFilter))
-            ->when(trim($this->search) !== '', function (Builder $q) use ($likeOperator, $term): void {
+            ->when($cleanModule !== '' && $cleanModule !== 'all', fn (Builder $q) => $q->where('log_name', $cleanModule))
+            ->when($cleanSearch !== '', function (Builder $q) use ($likeOperator, $term): void {
                 $q->where(function (Builder $sub) use ($likeOperator, $term): void {
                     $sub->where('description', $likeOperator, $term)
                         ->orWhere('ip_address', $likeOperator, $term)
@@ -218,28 +261,38 @@ class UserActivityLogs extends Component
             ->select('log_name')
             ->distinct()
             ->orderBy('log_name')
-            ->pluck('log_name');
+            ->pluck('log_name')
+            ->map(fn ($m) => Str::lower(trim((string) $m)))
+            ->filter()
+            ->unique()
+            ->values();
     }
 
     public function exportExcel(): ?StreamedResponse
     {
+        if (! $this->ensureAuthorized()) {
+            return null;
+        }
+
         $this->validateFilters();
 
         try {
             $filename = 'user-activity-logs-' . now()->format('Y-m-d') . '.csv';
+            $cleanSearch = $this->normalizeLower($this->search);
+            $cleanModule = $this->normalizeLower($this->moduleFilter);
             $logs = $this->getFilteredLogsQuery()->get();
             $stats = $this->getStats();
-            $generatedBy = Auth::user()?->name ?? 'System User';
-            $searchLabel = trim($this->search) !== '' ? trim($this->search) : 'None';
+            $generatedBy = Str::upper((string) (Auth::user()?->name ?? 'System User'));
+            $searchLabel = $cleanSearch !== '' ? $cleanSearch : 'none';
 
-            return response()->stream(function () use ($logs, $stats, $generatedBy, $searchLabel): void {
+            return response()->stream(function () use ($logs, $stats, $generatedBy, $searchLabel, $cleanModule): void {
                 $file = fopen('php://output', 'w');
                 fprintf($file, chr(0xEF) . chr(0xBB) . chr(0xBF));
 
                 fputcsv($file, ['TFVC LIBRARY MANAGEMENT SYSTEM']);
                 fputcsv($file, ['USER ACTIVITY LOGS AUDIT REPORT']);
                 fputcsv($file, ['Generated On: ' . now()->format('F d, Y h:i A'), '', 'Generated By: ' . $generatedBy]);
-                fputcsv($file, ['Event Filter: ' . $this->eventFilter, 'Module Filter: ' . $this->moduleFilter, 'Search: ' . $searchLabel]);
+                fputcsv($file, ['Event Filter: ' . $this->eventFilter, 'Module Filter: ' . $cleanModule, 'Search: ' . $searchLabel]);
                 fputcsv($file, []);
 
                 fputcsv($file, ['Total Actions', 'Created', 'Updated', 'Deleted']);
@@ -250,14 +303,14 @@ class UserActivityLogs extends Component
 
                 foreach ($logs as $log) {
                     fputcsv($file, [
-                        (string) ($log->user?->name ?? 'System/Automated'),
-                        (string) ($log->user?->email ?? 'N/A'),
-                        (string) ($log->event ?? 'unknown'),
-                        (string) ($log->log_name ?? 'general'),
-                        (string) ($log->description ?? ''),
-                        (string) ($log->ip_address ?? 'N/A'),
+                        Str::title((string) ($log->user?->name ?? 'System/Automated')),
+                        Str::lower((string) ($log->user?->email ?? 'n/a')),
+                        Str::lower((string) ($log->event ?? 'unknown')),
+                        Str::lower((string) ($log->log_name ?? 'general')),
+                        Str::lower((string) ($log->description ?? '')),
+                        Str::lower((string) ($log->ip_address ?? 'n/a')),
                         $this->parseDeviceBrowserOs($log->user_agent),
-                        (string) ($log->user_agent ?? 'N/A'),
+                        Str::lower((string) ($log->user_agent ?? 'n/a')),
                         $log->created_at ? $log->created_at->format('Y-m-d H:i:s') : 'N/A',
                     ]);
                 }
@@ -280,6 +333,10 @@ class UserActivityLogs extends Component
 
     public function exportPdf(): ?StreamedResponse
     {
+        if (! $this->ensureAuthorized()) {
+            return null;
+        }
+
         $this->validateFilters();
 
         try {
@@ -294,8 +351,8 @@ class UserActivityLogs extends Component
                 'logs'         => $logs,
                 'stats'        => $stats,
                 'eventFilter'  => $this->eventFilter,
-                'moduleFilter' => $this->moduleFilter,
-                'search'       => $this->search,
+                'moduleFilter' => $this->normalizeLower($this->moduleFilter),
+                'search'       => $this->normalizeLower($this->search),
             ])->setPaper('a4', 'landscape');
 
             $filename = 'user-activity-logs-' . now()->format('Y-m-d_H-i-s') . '.pdf';
@@ -324,12 +381,22 @@ class UserActivityLogs extends Component
             'total_deleted' => 0,
         ];
         $modules = new Collection();
-        $logs = new LengthAwarePaginator(collect(), 0, 10);
+        $logs = new LengthAwarePaginator(collect(), 0, $this->perPage, 1, [
+            'pageName' => 'activityLogsPage',
+        ]);
+
+        if (! $this->ensureAuthorized()) {
+            return view('livewire.user-activity-logs', [
+                'logs'    => $logs,
+                'stats'   => $stats,
+                'modules' => $modules,
+            ]);
+        }
 
         try {
             $stats = $this->getStats();
             $modules = $this->getModules();
-            $logs = $this->getFilteredLogsQuery()->paginate(10);
+            $logs = $this->getFilteredLogsQuery()->paginate($this->perPage, ['*'], 'activityLogsPage');
             $logs->getCollection()->transform(function (ActivityLog $log): ActivityLog {
                 $log->setAttribute('device_browser_os', $this->parseDeviceBrowserOs($log->user_agent));
 

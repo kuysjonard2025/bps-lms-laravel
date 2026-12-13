@@ -120,12 +120,14 @@ class Accessions extends Component
     {
         if (! Auth::check()) {
             $this->dispatch('toast', message: 'Your session has expired. Please log in again.', type: 'error');
+
             return false;
         }
 
         $user = Auth::user();
         if (method_exists($user, 'hasAnyRole') && ! $user->hasAnyRole(['admin', 'super-admin', 'librarian', 'staff'])) {
             $this->dispatch('toast', message: 'You are not authorized to perform this action.', type: 'error');
+
             return false;
         }
 
@@ -244,8 +246,10 @@ class Accessions extends Component
         $this->resetPage();
     }
 
-    public function updatedPerPage(): void
+    public function updatedPerPage($value): void
     {
+        $allowed = [10, 25, 50];
+        $this->perPage = in_array((int) $value, $allowed, true) ? (int) $value : 10;
         $this->resetPage();
     }
 
@@ -304,7 +308,7 @@ class Accessions extends Component
         $this->accession_number = Str::lower((string) $accession->accession_number);
         $this->condition = Str::lower((string) $accession->condition);
         $this->status = Str::lower((string) $accession->status);
-        $this->remarks = $accession->remarks !== null ? Str::lower((string) $accession->remarks) : null;
+        $this->remarks = $accession->remarks !== null ? Str::title((string) $accession->remarks) : null;
         $this->showModal = true;
     }
 
@@ -551,6 +555,7 @@ class Accessions extends Component
         } catch (Throwable $e) {
             Log::error('Error exporting accessions Excel: ' . $e->getMessage());
             $this->dispatch('toast', message: 'Unable to export Excel report right now.', type: 'error');
+
             return null;
         }
     }
@@ -597,6 +602,7 @@ class Accessions extends Component
         } catch (Throwable $e) {
             Log::error('Error exporting accession numbers: ' . $e->getMessage());
             $this->dispatch('toast', message: 'Unable to export accession numbers right now.', type: 'error');
+
             return null;
         }
     }
@@ -626,6 +632,7 @@ class Accessions extends Component
         } catch (Throwable $e) {
             Log::error('Error exporting accessions PDF: ' . $e->getMessage());
             $this->dispatch('toast', message: 'Unable to export PDF report right now.', type: 'error');
+
             return null;
         }
     }

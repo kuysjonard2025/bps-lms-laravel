@@ -12,8 +12,11 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
@@ -27,7 +30,9 @@ use Throwable;
 
 class Acquisitions extends Component
 {
-    use WithPagination, SanitizesInputs;
+    use SanitizesInputs, WithPagination;
+
+    public int $perPage = 10;
 
     public ?string $acquisition_number = null;
     public string $transaction_number = '';
@@ -50,9 +55,44 @@ class Acquisitions extends Component
     public ?int $acquisitionIdBeingEdited = null;
     public ?int $acquisitionIdBeingDeleted = null;
 
+    private function ensureAuthorized(): bool
+    {
+        if (! Auth::check()) {
+            $this->dispatch('toast', message: 'Your session has expired. Please log in again.', type: 'error');
+
+            return false;
+        }
+
+        $user = Auth::user();
+        $allowedRoles = ['admin', 'super-admin', 'librarian'];
+
+        $hasAccess = method_exists($user, 'hasAnyRole')
+            ? $user->hasAnyRole($allowedRoles)
+            : in_array(Str::lower((string) ($user->role ?? '')), $allowedRoles, true);
+
+        if (! $hasAccess) {
+            $this->dispatch('toast', message: 'You are not authorized to perform this action.', type: 'error');
+
+            return false;
+        }
+
+        return true;
+    }
+
     private function likeOperator(): string
     {
         return DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+    }
+
+    private function normalizeLower(?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        $clean = trim(mb_convert_encoding(strip_tags($value), 'UTF-8', 'UTF-8'));
+
+        return $clean === '' ? null : Str::lower($clean);
     }
 
     private function validationRules(): array
@@ -184,8 +224,15 @@ class Acquisitions extends Component
 
     public function updatedSearch(): void
     {
-        $this->search = trim(strip_tags($this->search));
-        $this->resetPage();
+        $this->search = $this->normalizeLower($this->search) ?? '';
+        $this->resetPage('acquisitionsPage');
+    }
+
+    public function updatedPerPage($value): void
+    {
+        $allowed = [10, 25, 50];
+        $this->perPage = in_array((int) $value, $allowed, true) ? (int) $value : 10;
+        $this->resetPage('acquisitionsPage');
     }
 
     #[Computed]
@@ -257,6 +304,10 @@ class Acquisitions extends Component
 
     public function openCreateModal(): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         try {
             $this->resetValidation();
             $this->resetForm();
@@ -277,6 +328,10 @@ class Acquisitions extends Component
 
     public function addMoreFromExisting(int $id): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         try {
             $this->resetValidation();
             $existing = Acquisition::findOrFail($id);
@@ -284,8 +339,8 @@ class Acquisitions extends Component
             $this->resetForm();
 
             $this->vendor_id = $existing->vendor_id;
-            $this->transaction_number = mb_convert_encoding((string) $existing->transaction_number, 'UTF-8', 'UTF-8');
-            $this->delivery_type = $existing->delivery_type;
+            $this->transaction_number = $this->normalizeLower((string) $existing->transaction_number) ?? '';
+            $this->delivery_type = $this->normalizeLower($existing->delivery_type) ?? 'purchase';
             $this->delivery_date = $existing->delivery_date ? $existing->delivery_date->format('Y-m-d') : now()->format('Y-m-d');
 
             $this->status = 'pending';
@@ -303,6 +358,10 @@ class Acquisitions extends Component
 
     public function viewAccessions(int $id): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         try {
             $this->viewingAcquisition = Acquisition::with(['catalog', 'accessions'])->findOrFail($id);
             $this->showAccessionsModal = true;
@@ -316,16 +375,16 @@ class Acquisitions extends Component
     {
         return DB::transaction(function () {
             $year = date('Y');
-            $prefix = "ACQ-{$year}-";
+            $prefix = "acq-{$year}-";
 
             $latest = Acquisition::whereYear('created_at', $year)
-                ->where('acquisition_number', 'LIKE', $prefix . '%')
+                ->where('acquisition_number', $this->likeOperator(), $prefix . '%')
                 ->lockForUpdate()
                 ->orderByDesc('id')
                 ->first();
 
             $baseNum = 0;
-            if ($latest && preg_match('/-(\d+)$/', $latest->acquisition_number, $matches)) {
+            if ($latest && preg_match('/-(\d+)$/', (string) $latest->acquisition_number, $matches)) {
                 $baseNum = (int) $matches[1];
             }
 
@@ -337,24 +396,28 @@ class Acquisitions extends Component
 
     public function openEditModal(int $id): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         try {
             $this->resetValidation();
             $this->acquisitionIdBeingEdited = $id;
 
             $acq = Acquisition::findOrFail($id);
 
-            $this->acquisition_number = mb_convert_encoding((string) $acq->acquisition_number, 'UTF-8', 'UTF-8');
-            $this->transaction_number = mb_convert_encoding((string) $acq->transaction_number, 'UTF-8', 'UTF-8');
-            $this->status = $acq->status;
-            $this->delivery_type = $acq->delivery_type;
+            $this->acquisition_number = $this->normalizeLower((string) $acq->acquisition_number);
+            $this->transaction_number = $this->normalizeLower((string) $acq->transaction_number) ?? '';
+            $this->status = $this->normalizeLower($acq->status) ?? 'pending';
+            $this->delivery_type = $this->normalizeLower($acq->delivery_type) ?? 'purchase';
             $this->vendor_id = $acq->vendor_id;
             $this->catalog_id = $acq->catalog_id;
-            $this->quantity_ordered = $acq->quantity_ordered;
-            $this->quantity_received = $acq->quantity_received;
-            $this->unit_cost = $acq->unit_cost;
+            $this->quantity_ordered = (int) $acq->quantity_ordered;
+            $this->quantity_received = (int) $acq->quantity_received;
+            $this->unit_cost = (float) $acq->unit_cost;
             $this->delivery_date = $acq->delivery_date ? $acq->delivery_date->format('Y-m-d') : null;
             $this->received_date = $acq->received_date ? $acq->received_date->format('Y-m-d') : null;
-            $this->remarks = $acq->remarks ? mb_convert_encoding((string) $acq->remarks, 'UTF-8', 'UTF-8') : null;
+            $this->remarks = $acq->remarks ? $this->normalizeLower((string) $acq->remarks) : null;
 
             $this->showModal = true;
         } catch (Throwable $e) {
@@ -366,12 +429,21 @@ class Acquisitions extends Component
     private function persistAcquisition(bool $isEditing): array
     {
         $this->cleanFields(['transaction_number', 'remarks']);
+        $this->transaction_number = $this->normalizeLower($this->transaction_number) ?? '';
+        $this->remarks = $this->normalizeLower($this->remarks);
+        $this->delivery_type = $this->normalizeLower($this->delivery_type) ?? 'purchase';
+        $this->status = $this->normalizeLower($this->status) ?? 'pending';
 
         $validated = $this->validate(
             $this->validationRules(),
             $this->validationMessages(),
             $this->validationAttributes()
         );
+
+        $validated['transaction_number'] = $this->normalizeLower($validated['transaction_number']) ?? '';
+        $validated['delivery_type'] = $this->normalizeLower($validated['delivery_type']) ?? 'purchase';
+        $validated['status'] = $this->normalizeLower($validated['status']) ?? 'pending';
+        $validated['remarks'] = $this->normalizeLower($validated['remarks'] ?? null);
 
         if ($validated['delivery_type'] === 'donation') {
             $validated['status'] = 'delivered';
@@ -402,8 +474,8 @@ class Acquisitions extends Component
                             ->firstOrFail();
 
                         $acq->update([
-                            'quantity_ordered'  => $validated['quantity_ordered'],
-                            'quantity_received' => $validated['quantity_received'],
+                            'quantity_ordered'  => (int) $validated['quantity_ordered'],
+                            'quantity_received' => (int) $validated['quantity_received'],
                             'status'            => $validated['status'],
                             'delivery_date'     => $validated['delivery_date'],
                             'received_date'     => $validated['received_date'],
@@ -422,7 +494,7 @@ class Acquisitions extends Component
                             ]);
                         }
 
-                        $validated['acquisition_number'] = $this->generateAcquisitionNumber();
+                        $validated['acquisition_number'] = $this->normalizeLower($this->generateAcquisitionNumber());
                         Acquisition::create($validated);
                     }
                 });
@@ -451,6 +523,10 @@ class Acquisitions extends Component
 
     public function saveAcquisition(): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         $isEditing = (bool) $this->acquisitionIdBeingEdited;
 
         try {
@@ -473,6 +549,10 @@ class Acquisitions extends Component
 
     public function saveAndCreateAnother(): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         if ($this->acquisitionIdBeingEdited) {
             return;
         }
@@ -509,6 +589,10 @@ class Acquisitions extends Component
 
     public function confirmDelete(int $id): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         try {
             $hasAccessions = Accession::where('acquisition_id', $id)->exists();
 
@@ -528,6 +612,10 @@ class Acquisitions extends Component
 
     public function deleteAcquisition(): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         if (! $this->acquisitionIdBeingDeleted) {
             $this->showDeleteModal = false;
 
@@ -594,7 +682,7 @@ class Acquisitions extends Component
     private function filteredAcquisitionsQuery(): Builder
     {
         $likeOperator = $this->likeOperator();
-        $searchTerm = strtolower(mb_convert_encoding(addcslashes(trim($this->search), '%_\\'), 'UTF-8', 'UTF-8'));
+        $searchTerm = addcslashes($this->normalizeLower($this->search) ?? '', '%_\\');
 
         return Acquisition::with(['catalog.author', 'catalog.assetType', 'vendor'])
             ->when($searchTerm !== '', function ($query) use ($likeOperator, $searchTerm) {
@@ -614,9 +702,13 @@ class Acquisitions extends Component
 
     public function exportExcel(): BinaryFileResponse|StreamedResponse|null
     {
+        if (! $this->ensureAuthorized()) {
+            return null;
+        }
+
         try {
             return Excel::download(
-                new AcquisitionsExcelExport(trim($this->search)),
+                new AcquisitionsExcelExport($this->normalizeLower($this->search) ?? ''),
                 'acquisitions-report-' . now()->format('Y-m-d_His') . '.xlsx'
             );
         } catch (Throwable $e) {
@@ -629,12 +721,16 @@ class Acquisitions extends Component
 
     public function exportPdf(): ?StreamedResponse
     {
+        if (! $this->ensureAuthorized()) {
+            return null;
+        }
+
         try {
             $acquisitions = $this->filteredAcquisitionsQuery()->get();
 
             $pdf = Pdf::loadView('pdf.acquisitions-report', [
                 'acquisitions' => $acquisitions,
-                'searchTerm'   => trim($this->search),
+                'searchTerm'   => $this->normalizeLower($this->search) ?? '',
                 'date'         => now(),
             ])->setPaper('a4', 'landscape');
 
@@ -654,7 +750,7 @@ class Acquisitions extends Component
     public function render()
     {
         try {
-            $acquisitions = $this->filteredAcquisitionsQuery()->paginate(10);
+            $acquisitions = $this->filteredAcquisitionsQuery()->paginate($this->perPage, ['*'], 'acquisitionsPage');
 
             $acquisitions->getCollection()->transform(function ($acq) {
                 $acq->acquisition_number = mb_convert_encoding((string) $acq->acquisition_number, 'UTF-8', 'UTF-8');
@@ -667,7 +763,9 @@ class Acquisitions extends Component
             });
         } catch (Throwable $e) {
             Log::error('Error rendering acquisitions list: ' . $e->getMessage());
-            $acquisitions = Acquisition::query()->whereRaw('1 = 0')->paginate(10);
+            $acquisitions = new LengthAwarePaginator([], 0, $this->perPage, 1, [
+                'pageName' => 'acquisitionsPage',
+            ]);
         }
 
         return view('livewire.acquisitions', [

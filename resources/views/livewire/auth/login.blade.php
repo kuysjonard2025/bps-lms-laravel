@@ -1,5 +1,4 @@
-{{-- resources/views/livewire/auth/login.blade.php --}}
-<div class="w-full max-w-md mx-auto px-4 py-8 space-y-6">
+<div class="w-full max-w-md mx-auto px-4 py-6 sm:py-8 space-y-6">
 
     {{-- Header / Branding --}}
     <div class="text-center">
@@ -28,14 +27,14 @@
 
         {{-- Alert Banner for Authentication Warning Error --}}
         @error('warning')
-            <div class="p-3 bg-brand-secondary/10 border border-brand-secondary/30 text-brand-secondary text-xs rounded-xl flex items-center gap-2.5">
+            <div role="alert" class="p-3 bg-brand-secondary/10 border border-brand-secondary/30 text-brand-secondary text-xs rounded-xl flex items-center gap-2.5">
                 <x-heroicon-o-exclamation-triangle class="w-4 h-4 shrink-0 text-brand-secondary" aria-hidden="true" />
                 <span class="font-medium">{{ $message }}</span>
             </div>
         @enderror
 
         {{-- Login Form --}}
-        <form wire:submit="login" class="space-y-4">
+        <form wire:submit="login" class="space-y-4" novalidate>
             {{-- Username / Email Address --}}
             <div>
                 <label for="login_umail" class="block text-xs font-semibold text-content-heading mb-1.5">
@@ -46,14 +45,15 @@
                         <x-heroicon-o-user class="w-4 h-4 text-content-muted" aria-hidden="true" />
                     </div>
                     <input
-                        wire:model="umail"
+                        wire:model.live.debounce.150ms="umail"
+                        wire:keydown.escape="$set('umail', '')"
                         type="text"
                         id="login_umail"
                         autocomplete="username"
                         placeholder="username or admin@example.com"
                         required
                         autofocus
-                        class="w-full pl-9 pr-3 py-2.5 text-xs bg-surface-canvas text-content-heading placeholder:text-content-muted border rounded-xl focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition @error('umail') border-brand-secondary bg-brand-secondary/5 @else border-surface-border @enderror"
+                        class="w-full pl-9 pr-3 py-2.5 text-xs sm:text-sm bg-surface-canvas text-content-heading placeholder:text-content-muted border rounded-xl focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition @error('umail') border-brand-secondary bg-brand-secondary/5 @else border-surface-border @enderror"
                     >
                 </div>
                 @error('umail')
@@ -77,7 +77,7 @@
                         autocomplete="current-password"
                         placeholder="••••••••"
                         required
-                        class="w-full pl-9 pr-10 py-2.5 text-xs bg-surface-canvas text-content-heading placeholder:text-content-muted border rounded-xl focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition @error('password') border-brand-secondary bg-brand-secondary/5 @else border-surface-border @enderror"
+                        class="w-full pl-9 pr-10 py-2.5 text-xs sm:text-sm bg-surface-canvas text-content-heading placeholder:text-content-muted border rounded-xl focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition @error('password') border-brand-secondary bg-brand-secondary/5 @else border-surface-border @enderror"
                     >
                     <button
                         type="button"
@@ -120,7 +120,7 @@
                 type="submit"
                 wire:loading.attr="disabled"
                 wire:target="login"
-                class="w-full bg-brand-primary hover:bg-brand-primary-hover active:bg-brand-primary-hover text-white text-xs font-semibold py-2.5 px-4 rounded-xl shadow-2xs transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/20 flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                class="w-full bg-brand-primary hover:bg-brand-primary-hover active:bg-brand-primary-hover text-white text-xs sm:text-sm font-semibold py-2.5 px-4 rounded-xl shadow-2xs transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/20 flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
             >
                 <span wire:loading.remove wire:target="login">Sign In</span>
                 <span wire:loading wire:target="login">Signing in...</span>

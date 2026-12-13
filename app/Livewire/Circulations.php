@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -34,6 +35,7 @@ class Circulations extends Component
     use WithPagination, SanitizesInputs;
 
     public string $activeMode = 'checkout'; // 'checkout', 'checkin', 'active_loans'
+    public int $perPage = 10;
 
     // Modal Control State
     public bool $showPaymentModal = false;
@@ -94,6 +96,41 @@ class Circulations extends Component
             : 0.00;
     }
 
+    private function ensureAuthorized(): bool
+    {
+        if (! Auth::check()) {
+            $this->dispatch('toast', message: 'Your session has expired. Please log in again.', type: 'error');
+
+            return false;
+        }
+
+        $user = Auth::user();
+        $allowedRoles = ['admin', 'super-admin', 'librarian', 'staff'];
+
+        $hasAccess = method_exists($user, 'hasAnyRole')
+            ? $user->hasAnyRole($allowedRoles)
+            : in_array(Str::lower(trim((string) ($user->role ?? ''))), $allowedRoles, true);
+
+        if (! $hasAccess) {
+            $this->dispatch('toast', message: 'You are not authorized to perform circulation actions.', type: 'error');
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private function normalizeLower(?string $value, int $maxLength = 100): string
+    {
+        $clean = Str::lower(trim(strip_tags((string) $value)));
+
+        if ($maxLength > 0 && mb_strlen($clean) > $maxLength) {
+            $clean = mb_substr($clean, 0, $maxLength);
+        }
+
+        return $clean;
+    }
+
     public function updatedAssessmentFeeAmount(mixed $value): void
     {
         if ($value === '' || $value === null || ! is_numeric($value)) {
@@ -116,19 +153,19 @@ class Circulations extends Component
             return false;
         }
 
-        $typeName = strtolower(trim($patron->patronType?->name ?? $patron->type ?? ''));
+        $typeName = Str::lower(trim((string) ($patron->patronType?->name ?? $patron->type ?? '')));
 
         return $typeName === 'student';
     }
 
     private function requiresUnitCostAddition(string $condition): bool
     {
-        return in_array($condition, ['severe damaged', 'lost'], true);
+        return in_array(Str::lower(trim($condition)), ['severe damaged', 'lost'], true);
     }
 
     private function isConditionFeeRequired(string $condition): bool
     {
-        return in_array($condition, ['minor damaged', 'severe damaged', 'lost'], true);
+        return in_array(Str::lower(trim($condition)), ['minor damaged', 'severe damaged', 'lost'], true);
     }
 
     public function getSuggestedMinorDamagedFeeProperty(): float
@@ -146,12 +183,14 @@ class Circulations extends Component
 
     public function getConditionFineTotalProperty(): float
     {
-        if ($this->returnCondition === 'good') {
+        $condition = Str::lower(trim($this->returnCondition));
+
+        if ($condition === 'good') {
             return 0.00;
         }
 
         $baseAssessment = (float) $this->assessmentFeeAmount;
-        $unitCostAddition = $this->requiresUnitCostAddition($this->returnCondition)
+        $unitCostAddition = $this->requiresUnitCostAddition($condition)
             ? (float) $this->inspectedUnitPrice
             : 0.00;
 
@@ -165,25 +204,34 @@ class Circulations extends Component
 
     public function updatedSearch(): void
     {
-        $this->search = trim(strip_tags($this->search));
-        $this->resetPage();
+        $this->search = $this->normalizeLower($this->search);
+        $this->resetPage('circulationsPage');
+    }
+
+    public function updatedPerPage(mixed $value): void
+    {
+        $allowed = [10, 25, 50];
+        $this->perPage = in_array((int) $value, $allowed, true) ? (int) $value : 10;
+        $this->resetPage('circulationsPage');
     }
 
     public function updatedFilterStatus(): void
     {
-        if (! in_array($this->filterStatus, ['borrowed', 'overdue', 'returned', 'all'], true)) {
-            $this->filterStatus = 'borrowed';
-        }
-        $this->resetPage();
+        $status = Str::lower(trim($this->filterStatus));
+        $this->filterStatus = in_array($status, ['borrowed', 'overdue', 'returned', 'all'], true)
+            ? $status
+            : 'borrowed';
+        $this->resetPage('circulationsPage');
     }
 
     public function updatedFilterCondition(): void
     {
+        $condition = Str::lower(trim($this->filterCondition));
         $allowedConditions = ['all', 'good', 'minor damaged', 'severe damaged', 'lost'];
-        if (! in_array($this->filterCondition, $allowedConditions, true)) {
-            $this->filterCondition = 'all';
-        }
-        $this->resetPage();
+        $this->filterCondition = in_array($condition, $allowedConditions, true)
+            ? $condition
+            : 'all';
+        $this->resetPage('circulationsPage');
     }
 
     public function resetFilters(): void
@@ -191,23 +239,24 @@ class Circulations extends Component
         $this->search = '';
         $this->filterStatus = 'borrowed';
         $this->filterCondition = 'all';
-        $this->resetPage();
+        $this->resetPage('circulationsPage');
     }
 
     public function switchMode(string $mode): void
     {
-        if (! in_array($mode, ['checkout', 'checkin', 'active_loans'], true)) {
+        $normalizedMode = Str::lower(trim($mode));
+        if (! in_array($normalizedMode, ['checkout', 'checkin', 'active_loans'], true)) {
             return;
         }
 
-        $this->activeMode = $mode;
+        $this->activeMode = $normalizedMode;
         $this->resetErrorBag();
     }
 
     public function updatedPatronInput(): void
     {
         try {
-            $code = trim(strip_tags($this->patronInput));
+            $code = $this->normalizeLower($this->patronInput);
             if ($code === '') {
                 $this->selectedPatron = null;
                 $this->isTimedIn = true;
@@ -244,7 +293,7 @@ class Circulations extends Component
     public function updatedAccessionInput(): void
     {
         try {
-            $code = trim(strip_tags($this->accessionInput));
+            $code = $this->normalizeLower($this->accessionInput);
             if ($code === '') {
                 $this->selectedAccession = null;
 
@@ -263,6 +312,11 @@ class Circulations extends Component
 
     public function updatedReturnCondition(): void
     {
+        $condition = Str::lower(trim($this->returnCondition));
+        $this->returnCondition = in_array($condition, ['good', 'minor damaged', 'severe damaged', 'lost'], true)
+            ? $condition
+            : 'good';
+
         if ($this->returnCondition === 'good') {
             $this->assessmentFeeAmount = 0.00;
 
@@ -290,6 +344,10 @@ class Circulations extends Component
 
     public function payFine(int $loanId): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         try {
             $loan = Circulation::query()
                 ->where('id', $loanId)
@@ -312,6 +370,10 @@ class Circulations extends Component
 
     public function openEditPaymentModal(int $loanId): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         try {
             $loan = Circulation::query()
                 ->where('id', $loanId)
@@ -327,7 +389,7 @@ class Circulations extends Component
 
             $this->editingLoanId = $loan->id;
             $this->editFineAmount = max(5.00, (float) $loan->fine_amount);
-            $this->editReceiptNumber = $loan->receipt_number ?? '';
+            $this->editReceiptNumber = $this->normalizeLower($loan->receipt_number ?? '', 50);
             $this->isEditPaid = (bool) $loan->is_paid;
             $this->resetErrorBag();
             $this->showEditPaymentModal = true;
@@ -346,11 +408,16 @@ class Circulations extends Component
 
     public function updatePayment(): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         if (! $this->editingLoanId) {
             return;
         }
 
         $this->cleanFields(['editFineAmount', 'editReceiptNumber']);
+        $this->editReceiptNumber = $this->normalizeLower($this->editReceiptNumber, 50);
 
         $rules = [
             'editFineAmount'    => ['required', 'numeric', 'min:5.00', 'max:99999999.99'],
@@ -388,13 +455,12 @@ class Circulations extends Component
 
                 $fineAmount = round((float) $this->editFineAmount, 2);
                 $isPaid = $fineAmount > 0 ? (bool) $this->isEditPaid : true;
+                $receipt = $this->normalizeLower($this->editReceiptNumber, 50);
 
                 $loan->update([
                     'fine_amount'    => $fineAmount,
                     'is_paid'        => $isPaid,
-                    'receipt_number' => $isPaid && trim((string) $this->editReceiptNumber) !== ''
-                        ? strtoupper(trim((string) $this->editReceiptNumber))
-                        : null,
+                    'receipt_number' => ($isPaid && $receipt !== '') ? $receipt : null,
                 ]);
 
                 $updated = true;
@@ -415,7 +481,13 @@ class Circulations extends Component
 
     public function processCheckout(): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         $this->cleanFields(['patronInput', 'accessionInput']);
+        $this->patronInput = $this->normalizeLower($this->patronInput);
+        $this->accessionInput = $this->normalizeLower($this->accessionInput);
 
         $rules = [
             'patronInput'    => ['required', 'string', 'max:100'],
@@ -436,8 +508,8 @@ class Circulations extends Component
 
         try {
             $op = $this->likeOperator();
-            $patronCode = trim($this->patronInput);
-            $accessionCode = trim($this->accessionInput);
+            $patronCode = $this->patronInput;
+            $accessionCode = $this->accessionInput;
 
             $patron = Patron::query()
                 ->with(['patronType'])
@@ -453,7 +525,7 @@ class Circulations extends Component
                 return;
             }
 
-            if (strtolower($patron->status ?? '') !== 'active') {
+            if (Str::lower((string) ($patron->status ?? '')) !== 'active') {
                 $this->dispatch('toast', message: 'PATRON ACCOUNT IS NOT ACTIVE.', type: 'error');
 
                 return;
@@ -481,8 +553,8 @@ class Circulations extends Component
                 return;
             }
 
-            if (strtolower($previewAccession->status ?? '') !== 'available') {
-                $this->dispatch('toast', message: 'ITEM IS CURRENTLY ' . strtoupper((string) $previewAccession->status) . '.', type: 'error');
+            if (Str::lower((string) ($previewAccession->status ?? '')) !== 'available') {
+                $this->dispatch('toast', message: 'ITEM IS CURRENTLY ' . Str::upper((string) $previewAccession->status) . '.', type: 'error');
 
                 return;
             }
@@ -499,8 +571,8 @@ class Circulations extends Component
                     ->lockForUpdate()
                     ->first();
 
-                if (! $lockedAccession || strtolower($lockedAccession->status ?? '') !== 'available') {
-                    $errorMessage = 'ITEM IS CURRENTLY ' . strtoupper((string) ($lockedAccession?->status ?? 'UNAVAILABLE')) . '.';
+                if (! $lockedAccession || Str::lower((string) ($lockedAccession->status ?? '')) !== 'available') {
+                    $errorMessage = 'ITEM IS CURRENTLY ' . Str::upper((string) ($lockedAccession?->status ?? 'UNAVAILABLE')) . '.';
 
                     return;
                 }
@@ -579,7 +651,7 @@ class Circulations extends Component
     public function quickInspect(string $accessionNumber): void
     {
         $this->activeMode = 'checkin';
-        $this->returnAccessionInput = trim(strip_tags($accessionNumber));
+        $this->returnAccessionInput = $this->normalizeLower($accessionNumber);
         $this->inspectReturn();
     }
 
@@ -587,7 +659,7 @@ class Circulations extends Component
     {
         try {
             $op = $this->likeOperator();
-            $code = trim(strip_tags($this->returnAccessionInput));
+            $code = $this->normalizeLower($this->returnAccessionInput);
 
             if ($code === '') {
                 return;
@@ -666,9 +738,16 @@ class Circulations extends Component
 
     public function processCheckin(): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         if (! $this->inspectedLoan) {
             return;
         }
+
+        $this->returnCondition = Str::lower(trim($this->returnCondition));
+        $this->checkinReceiptNumber = $this->normalizeLower($this->checkinReceiptNumber, 50);
 
         $minAssessment = match ($this->returnCondition) {
             'minor damaged'          => 5.00,
@@ -738,12 +817,14 @@ class Circulations extends Component
                     $accessionStatus = 'under maintenance';
                 }
 
+                $receipt = $this->normalizeLower($this->checkinReceiptNumber, 50);
+
                 $loan->update([
                     'returned_at'    => now(),
                     'fine_amount'    => $totalFine,
                     'is_paid'        => $totalFine > 0 ? (bool) $this->isPaidNow : true,
-                    'receipt_number' => ($totalFine > 0 && $this->isPaidNow)
-                        ? strtoupper(trim($this->checkinReceiptNumber))
+                    'receipt_number' => ($totalFine > 0 && $this->isPaidNow && $receipt !== '')
+                        ? $receipt
                         : null,
                     'status'         => $loanStatus,
                     'condition'      => $loanCondition,
@@ -765,8 +846,12 @@ class Circulations extends Component
 
     public function quickCheckin(string $accessionNumber): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         try {
-            $cleanAcc = trim(strip_tags($accessionNumber));
+            $cleanAcc = $this->normalizeLower($accessionNumber);
             if ($cleanAcc === '') {
                 return;
             }
@@ -832,7 +917,8 @@ class Circulations extends Component
     {
         $likeOperator = $this->likeOperator();
         $allowedConditions = ['good', 'minor damaged', 'severe damaged', 'lost'];
-        $term = '%' . addcslashes(trim($this->search), '%_\\') . '%';
+        $searchClean = $this->normalizeLower($this->search);
+        $term = '%' . addcslashes($searchClean, '%_\\') . '%';
 
         return Circulation::query()
             ->with(['patron.patronType', 'accession.catalog', 'user'])
@@ -858,7 +944,7 @@ class Circulations extends Component
                         ->orWhereHas('accession', fn (Builder $accQ) => $accQ->where('condition', $condition));
                 });
             })
-            ->when(trim($this->search) !== '', function (Builder $q) use ($likeOperator, $term): void {
+            ->when($searchClean !== '', function (Builder $q) use ($likeOperator, $term): void {
                 $q->where(function (Builder $query) use ($likeOperator, $term): void {
                     $query->where('receipt_number', $likeOperator, $term)
                         ->orWhereHas('patron', function (Builder $patronQ) use ($likeOperator, $term): void {
@@ -876,10 +962,14 @@ class Circulations extends Component
 
     public function exportExcel(): BinaryFileResponse|StreamedResponse|null
     {
+        if (! $this->ensureAuthorized()) {
+            return null;
+        }
+
         try {
             $fileName = 'circulation_report_' . now()->format('Y_m_d_His') . '.xlsx';
 
-            return Excel::download(new CirculationsExport(trim($this->search), $this->filterStatus), $fileName);
+            return Excel::download(new CirculationsExport($this->normalizeLower($this->search), $this->filterStatus), $fileName);
         } catch (Throwable $e) {
             Log::error('Error exporting circulations Excel: ' . $e->getMessage());
             $this->dispatch('toast', message: 'Unable to export circulation Excel report.', type: 'error');
@@ -890,6 +980,10 @@ class Circulations extends Component
 
     public function exportPdf(): ?StreamedResponse
     {
+        if (! $this->ensureAuthorized()) {
+            return null;
+        }
+
         try {
             $fileName = 'circulation_report_' . now()->format('Y_m_d_His') . '.pdf';
             $loans = $this->getFilteredLoansQuery()->orderBy('borrowed_at', 'desc')->get();
@@ -920,10 +1014,12 @@ class Circulations extends Component
     #[Title('Circulation Desk')]
     public function render()
     {
-        $activeLoans = new LengthAwarePaginator([], 0, 10);
+        $activeLoans = new LengthAwarePaginator([], 0, $this->perPage, 1, [
+            'pageName' => 'circulationsPage',
+        ]);
 
         try {
-            $activeLoans = $this->getFilteredLoansQuery()->paginate(10);
+            $activeLoans = $this->getFilteredLoansQuery()->paginate($this->perPage, ['*'], 'circulationsPage');
         } catch (Throwable $e) {
             Log::error('Error rendering circulations table: ' . $e->getMessage());
         }

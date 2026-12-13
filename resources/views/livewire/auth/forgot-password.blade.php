@@ -1,5 +1,5 @@
 {{-- resources/views/livewire/auth/forgot-password.blade.php --}}
-<div class="w-full max-w-md mx-auto px-4 py-8 space-y-6">
+<div class="w-full max-w-md mx-auto px-4 py-6 sm:py-8 space-y-6">
 
     {{-- Branding --}}
     <div class="text-center">
@@ -27,14 +27,14 @@
         </div>
 
         @error('warning')
-            <div class="p-3 bg-brand-secondary/10 border border-brand-secondary/30 text-brand-secondary text-xs rounded-xl flex items-center gap-2.5">
+            <div role="alert" class="p-3 bg-brand-secondary/10 border border-brand-secondary/30 text-brand-secondary text-xs rounded-xl flex items-center gap-2.5">
                 <x-heroicon-o-exclamation-triangle class="w-4 h-4 shrink-0 text-brand-secondary" aria-hidden="true" />
                 <span class="font-medium">{{ $message }}</span>
             </div>
         @enderror
 
         {{-- Form --}}
-        <form wire:submit="sendResetLink" class="space-y-4">
+        <form wire:submit="sendResetLink" class="space-y-4" novalidate>
             <div>
                 <label for="fp_email" class="block text-xs font-semibold text-content-heading mb-1.5">
                     Email Address
@@ -44,14 +44,15 @@
                         <x-heroicon-o-envelope class="w-4 h-4 text-content-muted" aria-hidden="true" />
                     </div>
                     <input
-                        wire:model="email"
+                        wire:model.live.debounce.300ms="email"
+                        wire:keydown.escape="$set('email', '')"
                         type="email"
                         id="fp_email"
                         autocomplete="email"
                         placeholder="admin@example.com"
                         required
                         autofocus
-                        class="w-full pl-9 pr-3 py-2.5 text-xs bg-surface-canvas text-content-heading placeholder:text-content-muted border rounded-xl focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition @error('email') border-brand-secondary bg-brand-secondary/5 @else border-surface-border @enderror"
+                        class="w-full pl-9 pr-3 py-2.5 text-xs sm:text-sm lowercase bg-surface-canvas text-content-heading placeholder:text-content-muted border rounded-xl focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition @error('email') border-brand-secondary bg-brand-secondary/5 @else border-surface-border @enderror"
                     >
                 </div>
                 @error('email')
@@ -63,8 +64,9 @@
                 type="submit"
                 wire:loading.attr="disabled"
                 wire:target="sendResetLink"
-                class="w-full bg-brand-primary hover:bg-brand-primary-hover active:bg-brand-primary-hover text-white text-xs font-semibold py-2.5 px-4 rounded-xl shadow-2xs transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/20 flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+                class="w-full bg-brand-primary hover:bg-brand-primary-hover active:bg-brand-primary-hover text-white text-xs sm:text-sm font-semibold py-2.5 px-4 rounded-xl shadow-2xs transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/20 flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
             >
+                <span wire:loading wire:target="sendResetLink" class="animate-spin h-3.5 w-3.5 border-2 border-white border-t-transparent rounded-full"></span>
                 <span wire:loading.remove wire:target="sendResetLink">Send Password Reset Link</span>
                 <span wire:loading wire:target="sendResetLink">Sending link...</span>
             </button>

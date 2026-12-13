@@ -16,6 +16,17 @@ class Login extends Component
 {
     public string $borrowerNumber = '';
 
+    private function normalizeBorrowerNumber(?string $value): string
+    {
+        $clean = Str::lower(trim(strip_tags((string) $value)));
+
+        if (mb_strlen($clean) > 50) {
+            $clean = mb_substr($clean, 0, 50);
+        }
+
+        return $clean;
+    }
+
     public function mount(): void
     {
         try {
@@ -30,15 +41,25 @@ class Login extends Component
         }
     }
 
+    public function updatedBorrowerNumber(mixed $value): void
+    {
+        $this->borrowerNumber = $this->normalizeBorrowerNumber((string) $value);
+    }
+
     public function clearBorrowerNumber(): void
     {
         $this->borrowerNumber = '';
         $this->resetErrorBag('borrowerNumber');
     }
 
+    public function goToPatronPortal(): void
+    {
+        $this->redirect(route('patron.portal'), navigate: true);
+    }
+
     public function login(): void
     {
-        $cleanId = trim(strip_tags($this->borrowerNumber));
+        $cleanId = $this->normalizeBorrowerNumber($this->borrowerNumber);
         $this->borrowerNumber = $cleanId;
 
         $this->validate([
@@ -50,7 +71,7 @@ class Login extends Component
             'borrowerNumber' => 'Student / Employee ID or RFID Tag',
         ]);
 
-        $throttleKey = 'patron-login:' . request()->ip();
+        $throttleKey = 'patron-login:' . (request()->ip() ?: 'unknown');
 
         if (RateLimiter::tooManyAttempts($throttleKey, 10)) {
             $seconds = RateLimiter::availableIn($throttleKey);
@@ -59,16 +80,14 @@ class Login extends Component
         }
 
         try {
-            $lower = Str::lower($cleanId);
-
             $patron = Patron::with('patronType')
-                ->where(function ($query) use ($lower) {
-                    $query->whereRaw('LOWER(school_id) = ?', [$lower])
-                        ->orWhereRaw('LOWER(rfid_tag) = ?', [$lower]);
+                ->where(function ($query) use ($cleanId) {
+                    $query->whereRaw('LOWER(TRIM(school_id)) = ?', [$cleanId])
+                        ->orWhereRaw('LOWER(TRIM(rfid_tag)) = ?', [$cleanId]);
                 })
                 ->first();
 
-            if (! $patron || strtolower((string) $patron->status) !== 'active') {
+            if (! $patron || Str::lower(trim((string) $patron->status)) !== 'active') {
                 RateLimiter::hit($throttleKey, 60);
                 $this->addError('borrowerNumber', 'ID not found or account inactive. Please approach the librarian if you need help.');
                 return;

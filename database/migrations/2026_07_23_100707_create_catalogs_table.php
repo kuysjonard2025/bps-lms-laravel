@@ -11,9 +11,8 @@ return new class extends Migration
         Schema::create('catalogs', function (Blueprint $table) {
             $table->id();
 
-            // Foreign Key Relationships
-            // author_id is nullable for periodical/non-author asset types (e.g., Newspaper, Magazine, Journal)
-            $table->foreignId('author_id')->nullable()->constrained()->nullOnDelete();
+            // Foreign Key Relationships (Author is always required)
+            $table->foreignId('author_id')->constrained()->restrictOnDelete();
             $table->foreignId('publisher_id')->constrained()->restrictOnDelete();
             $table->foreignId('general_reference_id')->constrained()->restrictOnDelete();
             $table->foreignId('asset_type_id')->constrained()->restrictOnDelete();

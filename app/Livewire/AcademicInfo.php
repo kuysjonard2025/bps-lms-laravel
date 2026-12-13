@@ -1,4 +1,4 @@
-<?php
+<?php // app/Livewire/AcademicInfo.php
 
 namespace App\Livewire;
 
@@ -8,10 +8,12 @@ use App\Models\Department;
 use App\Models\GradeLevel;
 use App\Models\Section;
 use App\Models\Strand;
-use Exception;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -19,7 +21,10 @@ use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithPagination;
+use Throwable;
 
+#[Layout('components.layouts.app')]
+#[Title('Academic Info')]
 class AcademicInfo extends Component
 {
     use WithPagination, SanitizesInputs;
@@ -31,6 +36,7 @@ class AcademicInfo extends Component
     public string $search = '';
     public string $sectionGradeFilter = '';
     public string $adviserDepartmentFilter = '';
+    public int $perPage = 10;
 
     public bool $showModal = false;
     public bool $showDeleteModal = false;
@@ -49,36 +55,80 @@ class AcademicInfo extends Component
     public ?string $contact_number = null;
     public ?string $email = null;
 
-    protected array $validationAttributes = [
-        'code'           => 'Code',
-        'name'           => 'Name',
-        'parent_id'      => 'Selection',
-        'first_name'     => 'First Name',
-        'middle_name'    => 'Middle Name',
-        'last_name'      => 'Last Name',
-        'contact_number' => 'Contact Number',
-        'email'          => 'Email Address',
-    ];
+    protected function validationAttributes(): array
+    {
+        return [
+            'code'           => 'Code',
+            'name'           => 'Name',
+            'parent_id'      => 'Selection',
+            'first_name'     => 'First Name',
+            'middle_name'    => 'Middle Name',
+            'last_name'      => 'Last Name',
+            'contact_number' => 'Contact Number',
+            'email'          => 'Email Address',
+        ];
+    }
+
+    private function ensureAuthorized(): bool
+    {
+        if (! Auth::check()) {
+            $this->dispatch('toast', message: 'Your session has expired. Please log in again.', type: 'error');
+
+            return false;
+        }
+
+        $user = Auth::user();
+        if (method_exists($user, 'hasAnyRole') && ! $user->hasAnyRole(['admin', 'super-admin', 'librarian', 'staff'])) {
+            $this->dispatch('toast', message: 'You are not authorized to perform this action.', type: 'error');
+
+            return false;
+        }
+
+        return true;
+    }
 
     public function updatedActiveTab(): void
     {
-        $this->resetPage();
+        $this->resetPage('gl_page');
+        $this->resetPage('sec_page');
+        $this->resetPage('dept_page');
+        $this->resetPage('strand_page');
+        $this->resetPage('adv_page');
         $this->search = '';
     }
 
     public function updatedSearch(): void
     {
-        $this->resetPage();
+        $this->resetPage($this->currentPageName());
     }
 
     public function updatedSectionGradeFilter(): void
     {
-        $this->resetPage();
+        $this->resetPage('sec_page');
     }
 
     public function updatedAdviserDepartmentFilter(): void
     {
-        $this->resetPage();
+        $this->resetPage('adv_page');
+    }
+
+    public function updatedPerPage($value): void
+    {
+        $allowed = [10, 25, 50];
+        $this->perPage = in_array((int) $value, $allowed, true) ? (int) $value : 10;
+        $this->resetPage($this->currentPageName());
+    }
+
+    private function currentPageName(): string
+    {
+        return match ($this->activeTab) {
+            'grade_levels' => 'gl_page',
+            'sections'     => 'sec_page',
+            'departments'  => 'dept_page',
+            'strands'      => 'strand_page',
+            'advisers'     => 'adv_page',
+            default        => 'page',
+        };
     }
 
     public function closeModal(): void
@@ -110,18 +160,17 @@ class AcademicInfo extends Component
         $this->parent_id = $keepParentId;
     }
 
-    private function toTitle(string $value): string
+    private function toLowerTrim(?string $value): string
     {
-        return mb_convert_case(trim($value), MB_CASE_TITLE, 'UTF-8');
-    }
-
-    private function toCode(string $value): string
-    {
-        return mb_strtoupper(trim($value), 'UTF-8');
+        return Str::lower(trim((string) $value));
     }
 
     public function openCreate(?string $type = null, ?int $parentId = null): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         try {
             $type ??= $this->activeTab;
 
@@ -129,6 +178,7 @@ class AcademicInfo extends Component
                 $firstGl = GradeLevel::orderBy('name')->first();
                 if (! $firstGl) {
                     $this->dispatch('toast', message: 'Please create at least one Grade Level before adding sections.', type: 'error');
+
                     return;
                 }
                 $parentId ??= $firstGl->id;
@@ -138,6 +188,7 @@ class AcademicInfo extends Component
                 $firstDept = Department::orderBy('name')->first();
                 if (! $firstDept) {
                     $this->dispatch('toast', message: 'Please create at least one Department before adding advisers.', type: 'error');
+
                     return;
                 }
                 $parentId ??= $firstDept->id;
@@ -147,7 +198,7 @@ class AcademicInfo extends Component
             $this->resetFormFields($parentId);
             $this->modalType = $type;
             $this->showModal = true;
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             Log::error('Error opening create modal: ' . $e->getMessage());
             $this->dispatch('toast', message: 'Could not open the form.', type: 'error');
         }
@@ -155,6 +206,10 @@ class AcademicInfo extends Component
 
     public function openEdit(string $type, int $id): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         try {
             $this->resetValidation();
             $this->resetFormFields();
@@ -164,37 +219,37 @@ class AcademicInfo extends Component
             match ($type) {
                 'grade_levels' => (function () use ($id) {
                     $gl = GradeLevel::findOrFail($id);
-                    $this->code = $gl->code;
-                    $this->name = $gl->name;
+                    $this->code = $this->toLowerTrim($gl->code);
+                    $this->name = $this->toLowerTrim($gl->name);
                 })(),
                 'sections' => (function () use ($id) {
                     $sec = Section::findOrFail($id);
                     $this->parent_id = $sec->grade_level_id;
-                    $this->name = $sec->name;
+                    $this->name = $this->toLowerTrim($sec->name);
                 })(),
                 'departments' => (function () use ($id) {
                     $dept = Department::findOrFail($id);
-                    $this->code = $dept->code;
-                    $this->name = $dept->name;
+                    $this->code = $this->toLowerTrim($dept->code);
+                    $this->name = $this->toLowerTrim($dept->name);
                 })(),
                 'strands' => (function () use ($id) {
                     $strand = Strand::findOrFail($id);
-                    $this->code = $strand->code;
-                    $this->name = $strand->name;
+                    $this->code = $this->toLowerTrim($strand->code);
+                    $this->name = $this->toLowerTrim($strand->name);
                 })(),
                 'advisers' => (function () use ($id) {
                     $adv = Adviser::findOrFail($id);
                     $this->parent_id = $adv->department_id;
-                    $this->first_name = $adv->first_name;
-                    $this->middle_name = $adv->middle_name;
-                    $this->last_name = $adv->last_name;
-                    $this->contact_number = $adv->contact_number;
-                    $this->email = $adv->email;
+                    $this->first_name = $this->toLowerTrim($adv->first_name);
+                    $this->middle_name = blank($adv->middle_name) ? null : $this->toLowerTrim($adv->middle_name);
+                    $this->last_name = $this->toLowerTrim($adv->last_name);
+                    $this->contact_number = blank($adv->contact_number) ? null : $this->toLowerTrim($adv->contact_number);
+                    $this->email = blank($adv->email) ? null : $this->toLowerTrim($adv->email);
                 })(),
             };
 
             $this->showModal = true;
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             Log::error('Error loading record for edit: ' . $e->getMessage());
             $this->dispatch('toast', message: 'Could not load the selected record.', type: 'error');
         }
@@ -249,47 +304,53 @@ class AcademicInfo extends Component
 
     public function save(bool $keepOpen = false): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         $this->cleanFields(['code', 'name', 'first_name', 'middle_name', 'last_name', 'contact_number', 'email']);
 
-        $this->code = $this->code !== '' ? $this->toCode($this->code) : '';
-        $this->name = $this->name !== '' ? $this->toTitle($this->name) : '';
-        $this->first_name = $this->first_name !== '' ? $this->toTitle($this->first_name) : '';
-        $this->middle_name = blank($this->middle_name) ? null : $this->toTitle($this->middle_name);
-        $this->last_name = $this->last_name !== '' ? $this->toTitle($this->last_name) : '';
-        $this->contact_number = blank($this->contact_number) ? null : trim($this->contact_number);
-        $this->email = blank($this->email) ? null : mb_strtolower(trim($this->email), 'UTF-8');
+        $this->code = $this->code !== '' ? $this->toLowerTrim($this->code) : '';
+        $this->name = $this->name !== '' ? $this->toLowerTrim($this->name) : '';
+        $this->first_name = $this->first_name !== '' ? $this->toLowerTrim($this->first_name) : '';
+        $this->middle_name = blank($this->middle_name) ? null : $this->toLowerTrim($this->middle_name);
+        $this->last_name = $this->last_name !== '' ? $this->toLowerTrim($this->last_name) : '';
+        $this->contact_number = blank($this->contact_number) ? null : $this->toLowerTrim($this->contact_number);
+        $this->email = blank($this->email) ? null : $this->toLowerTrim($this->email);
 
-        $validated = $this->validate($this->rulesForCurrentModal(), [], $this->validationAttributes);
+        $validated = $this->validate($this->rulesForCurrentModal(), [], $this->validationAttributes());
 
         try {
             $isEditing = (bool) $this->editingId;
 
-            match ($this->modalType) {
-                'grade_levels' => GradeLevel::updateOrCreate(['id' => $this->editingId], [
-                    'code' => $validated['code'],
-                    'name' => $validated['name'],
-                ]),
-                'sections' => Section::updateOrCreate(['id' => $this->editingId], [
-                    'grade_level_id' => $validated['parent_id'],
-                    'name'           => $validated['name'],
-                ]),
-                'departments' => Department::updateOrCreate(['id' => $this->editingId], [
-                    'code' => $validated['code'],
-                    'name' => $validated['name'],
-                ]),
-                'strands' => Strand::updateOrCreate(['id' => $this->editingId], [
-                    'code' => $validated['code'],
-                    'name' => $validated['name'],
-                ]),
-                'advisers' => Adviser::updateOrCreate(['id' => $this->editingId], [
-                    'department_id'  => $validated['parent_id'],
-                    'first_name'     => $validated['first_name'],
-                    'middle_name'    => $validated['middle_name'],
-                    'last_name'      => $validated['last_name'],
-                    'contact_number' => $validated['contact_number'],
-                    'email'          => $validated['email'],
-                ]),
-            };
+            DB::transaction(function () use ($validated): void {
+                match ($this->modalType) {
+                    'grade_levels' => GradeLevel::updateOrCreate(['id' => $this->editingId], [
+                        'code' => $this->toLowerTrim($validated['code']),
+                        'name' => $this->toLowerTrim($validated['name']),
+                    ]),
+                    'sections' => Section::updateOrCreate(['id' => $this->editingId], [
+                        'grade_level_id' => (int) $validated['parent_id'],
+                        'name'           => $this->toLowerTrim($validated['name']),
+                    ]),
+                    'departments' => Department::updateOrCreate(['id' => $this->editingId], [
+                        'code' => $this->toLowerTrim($validated['code']),
+                        'name' => $this->toLowerTrim($validated['name']),
+                    ]),
+                    'strands' => Strand::updateOrCreate(['id' => $this->editingId], [
+                        'code' => $this->toLowerTrim($validated['code']),
+                        'name' => $this->toLowerTrim($validated['name']),
+                    ]),
+                    'advisers' => Adviser::updateOrCreate(['id' => $this->editingId], [
+                        'department_id'  => (int) $validated['parent_id'],
+                        'first_name'     => $this->toLowerTrim($validated['first_name']),
+                        'middle_name'    => blank($validated['middle_name'] ?? null) ? null : $this->toLowerTrim($validated['middle_name']),
+                        'last_name'      => $this->toLowerTrim($validated['last_name']),
+                        'contact_number' => blank($validated['contact_number'] ?? null) ? null : $this->toLowerTrim($validated['contact_number']),
+                        'email'          => blank($validated['email'] ?? null) ? null : $this->toLowerTrim($validated['email']),
+                    ]),
+                };
+            });
 
             $label = str($this->modalType)->singular()->replace('_', ' ')->title();
             $message = $isEditing ? "{$label} updated successfully." : "{$label} created successfully.";
@@ -307,7 +368,11 @@ class AcademicInfo extends Component
             throw ValidationException::withMessages([
                 'name' => 'A duplicate record already exists.',
             ]);
-        } catch (Exception $e) {
+        } catch (ValidationException $e) {
+            $firstError = collect($e->errors())->flatten()->first();
+            $this->dispatch('toast', message: $firstError ?? 'Please check the form for errors.', type: 'error');
+            throw $e;
+        } catch (Throwable $e) {
             Log::error('Error saving academic info record: ' . $e->getMessage());
             $this->dispatch('toast', message: 'An unexpected error occurred while saving.', type: 'error');
         }
@@ -315,17 +380,23 @@ class AcademicInfo extends Component
 
     public function confirmDelete(string $type, int $id): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         try {
             if ($type === 'grade_levels') {
                 $gl = GradeLevel::withCount('sections')->find($id);
                 if ($gl && $gl->sections_count > 0) {
                     $this->dispatch('toast', message: "Cannot delete '{$gl->name}' because it has {$gl->sections_count} assigned sections.", type: 'error');
+
                     return;
                 }
             } elseif ($type === 'departments') {
                 $dept = Department::withCount('advisers')->find($id);
                 if ($dept && $dept->advisers_count > 0) {
                     $this->dispatch('toast', message: "Cannot delete '{$dept->name}' because it has {$dept->advisers_count} assigned advisers.", type: 'error');
+
                     return;
                 }
             }
@@ -333,7 +404,7 @@ class AcademicInfo extends Component
             $this->deleteType = $type;
             $this->itemBeingDeleted = $id;
             $this->showDeleteModal = true;
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             Log::error('Error confirming delete: ' . $e->getMessage());
             $this->dispatch('toast', message: 'Unable to proceed with deletion request.', type: 'error');
         }
@@ -341,25 +412,33 @@ class AcademicInfo extends Component
 
     public function deleteItem(): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         if (! $this->itemBeingDeleted || ! $this->deleteType) {
             return;
         }
 
         try {
-            $deleted = match ($this->deleteType) {
-                'grade_levels' => (function () {
-                    $gl = GradeLevel::withCount('sections')->find($this->itemBeingDeleted);
-                    return ($gl && $gl->sections_count === 0) ? (bool) $gl->delete() : false;
-                })(),
-                'sections'     => (bool) Section::whereKey($this->itemBeingDeleted)->delete(),
-                'departments'  => (function () {
-                    $dept = Department::withCount('advisers')->find($this->itemBeingDeleted);
-                    return ($dept && $dept->advisers_count === 0) ? (bool) $dept->delete() : false;
-                })(),
-                'strands'      => (bool) Strand::whereKey($this->itemBeingDeleted)->delete(),
-                'advisers'     => (bool) Adviser::whereKey($this->itemBeingDeleted)->delete(),
-                default        => false,
-            };
+            $deleted = DB::transaction(function (): bool {
+                return match ($this->deleteType) {
+                    'grade_levels' => (function () {
+                        $gl = GradeLevel::withCount('sections')->whereKey($this->itemBeingDeleted)->lockForUpdate()->first();
+
+                        return ($gl && $gl->sections_count === 0) ? (bool) $gl->delete() : false;
+                    })(),
+                    'sections'     => (bool) Section::whereKey($this->itemBeingDeleted)->lockForUpdate()->delete(),
+                    'departments'  => (function () {
+                        $dept = Department::withCount('advisers')->whereKey($this->itemBeingDeleted)->lockForUpdate()->first();
+
+                        return ($dept && $dept->advisers_count === 0) ? (bool) $dept->delete() : false;
+                    })(),
+                    'strands'      => (bool) Strand::whereKey($this->itemBeingDeleted)->lockForUpdate()->delete(),
+                    'advisers'     => (bool) Adviser::whereKey($this->itemBeingDeleted)->lockForUpdate()->delete(),
+                    default        => false,
+                };
+            });
 
             if ($deleted) {
                 $label = str($this->deleteType)->singular()->replace('_', ' ')->title();
@@ -370,7 +449,7 @@ class AcademicInfo extends Component
         } catch (QueryException $e) {
             Log::error('Query error deleting academic info record: ' . $e->getMessage());
             $this->dispatch('toast', message: 'Cannot delete: This record is referenced by active records.', type: 'error');
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             Log::error('Unexpected error deleting academic info record: ' . $e->getMessage());
             $this->dispatch('toast', message: 'An unexpected error occurred while deleting.', type: 'error');
         }
@@ -378,33 +457,32 @@ class AcademicInfo extends Component
         $this->closeDeleteModal();
     }
 
-    #[Layout('components.layouts.app')]
-    #[Title('Academic Info')]
     public function render(): View
     {
-        $likeOperator = config('database.default') === 'pgsql' ? 'ilike' : 'like';
-        $term = trim($this->search);
+        $driver = DB::connection()->getDriverName();
+        $likeOperator = $driver === 'pgsql' ? 'ilike' : 'like';
+        $term = $this->toLowerTrim($this->search);
 
         $gradeLevels = GradeLevel::withCount('sections')
             ->when($term !== '' && $this->activeTab === 'grade_levels', fn ($q) => $q->where(fn ($sub) => $sub->where('name', $likeOperator, "%{$term}%")->orWhere('code', $likeOperator, "%{$term}%")))
             ->orderBy('name')
-            ->paginate(10, ['*'], 'gl_page');
+            ->paginate($this->perPage, ['*'], 'gl_page');
 
         $sections = Section::with('gradeLevel')
             ->when($term !== '' && $this->activeTab === 'sections', fn ($q) => $q->where('name', $likeOperator, "%{$term}%"))
             ->when($this->sectionGradeFilter !== '', fn ($q) => $q->where('grade_level_id', $this->sectionGradeFilter))
             ->latest()
-            ->paginate(10, ['*'], 'sec_page');
+            ->paginate($this->perPage, ['*'], 'sec_page');
 
         $departments = Department::withCount('advisers')
             ->when($term !== '' && $this->activeTab === 'departments', fn ($q) => $q->where(fn ($sub) => $sub->where('name', $likeOperator, "%{$term}%")->orWhere('code', $likeOperator, "%{$term}%")))
             ->orderBy('name')
-            ->paginate(10, ['*'], 'dept_page');
+            ->paginate($this->perPage, ['*'], 'dept_page');
 
         $strands = Strand::query()
             ->when($term !== '' && $this->activeTab === 'strands', fn ($q) => $q->where(fn ($sub) => $sub->where('name', $likeOperator, "%{$term}%")->orWhere('code', $likeOperator, "%{$term}%")))
             ->orderBy('name')
-            ->paginate(10, ['*'], 'strand_page');
+            ->paginate($this->perPage, ['*'], 'strand_page');
 
         $advisers = Adviser::with('department')
             ->when($term !== '' && $this->activeTab === 'advisers', fn ($q) => $q->where(function ($sub) use ($likeOperator, $term) {
@@ -416,7 +494,7 @@ class AcademicInfo extends Component
             }))
             ->when($this->adviserDepartmentFilter !== '', fn ($q) => $q->where('department_id', $this->adviserDepartmentFilter))
             ->latest()
-            ->paginate(10, ['*'], 'adv_page');
+            ->paginate($this->perPage, ['*'], 'adv_page');
 
         $paginator = match ($this->activeTab) {
             'grade_levels' => $gradeLevels,
@@ -424,10 +502,12 @@ class AcademicInfo extends Component
             'departments'  => $departments,
             'strands'      => $strands,
             'advisers'     => $advisers,
+            default        => $gradeLevels,
         };
 
         return view('livewire.academic-info', [
             'rows'           => $paginator,
+            'pageName'       => $this->currentPageName(),
             'allGradeLevels' => GradeLevel::orderBy('name')->get(['id', 'name']),
             'allDepartments' => Department::orderBy('name')->get(['id', 'name']),
         ]);

@@ -23,7 +23,7 @@ class PatronKiosk extends Component
     public int $scanSequence = 0;
 
     private string $startTime = '07:00';
-    private string $endTime = '17:00';
+    private string $endTime = '23:00';
 
     private function hasValidKioskSession(): bool
     {
@@ -31,11 +31,46 @@ class PatronKiosk extends Component
             && session()->has('kiosk_session.user_id');
     }
 
+    private function likeOperator(): string
+    {
+        return DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+    }
+
+    private function normalizeRfid(?string $value): string
+    {
+        $clean = Str::lower(trim(strip_tags((string) $value)));
+
+        if (mb_strlen($clean) > 100) {
+            $clean = mb_substr($clean, 0, 100);
+        }
+
+        return $clean;
+    }
+
+    private function requestInputFocus(): void
+    {
+        $this->dispatch('focus-rfid-input');
+    }
+
     public function mount(): void
     {
-        if (! $this->hasValidKioskSession()) {
-            $this->redirectRoute('kiosk.login', navigate: true);
+        try {
+            if (! $this->hasValidKioskSession()) {
+                $this->redirectRoute('kiosk.login', navigate: true);
+                return;
+            }
+
+            $this->requestInputFocus();
+        } catch (Throwable $e) {
+            Log::error('Failed checking kiosk session in PatronKiosk::mount: ' . $e->getMessage(), [
+                'exception' => $e,
+            ]);
         }
+    }
+
+    public function updatedRfidNumber(mixed $value): void
+    {
+        $this->rfid_number = $this->normalizeRfid((string) $value);
     }
 
     #[Layout('components.layouts.kiosk')]
@@ -51,97 +86,118 @@ class PatronKiosk extends Component
             $now = now();
             $start = now()->setTimeFromTimeString($this->startTime);
             $end = now()->setTimeFromTimeString($this->endTime);
+            $hoursLabel = $start->format('g:i A') . ' – ' . $end->format('g:i A');
 
             if (! $now->between($start, $end)) {
-                session()->flash('kiosk_error', 'Kiosk Is Outside Operating Hours (' . $start->format('h:i A') . ' - ' . $end->format('h:i A') . ').');
+                $this->dispatch('toast', type: 'error', message: "Kiosk Is Outside Operating Hours ({$hoursLabel}).");
+                $this->requestInputFocus();
                 return;
             }
 
-            $targetRfid = $rfid ?? $this->rfid_number;
-            $trimmedRfid = Str::lower(trim($targetRfid));
+            $rawInput = $rfid ?? $this->rfid_number;
+            $trimmedRfid = $this->normalizeRfid($rawInput);
 
             $this->rfid_number = '';
 
             if ($trimmedRfid === '') {
+                $this->requestInputFocus();
                 return;
             }
 
-            if (strlen($trimmedRfid) > 100) {
-                session()->flash('kiosk_error', 'Invalid Input Format Detected.');
+            if (mb_strlen($trimmedRfid) > 100) {
+                $this->dispatch('toast', type: 'error', message: 'Invalid Input Format Detected.');
+                $this->requestInputFocus();
                 return;
             }
 
-            $likeOperator = config('database.default') === 'pgsql' ? 'ilike' : 'like';
+            $op = $this->likeOperator();
+            $likeTerm = '%' . addcslashes($trimmedRfid, '%_\\') . '%';
 
             $patron = Patron::with(['patronType', 'department', 'gradeLevel', 'section'])
-                ->where(function ($query) use ($trimmedRfid, $likeOperator) {
-                    $query->where('rfid_tag', $likeOperator, $trimmedRfid)
-                        ->orWhere('school_id', $likeOperator, $trimmedRfid);
+                ->where(function ($query) use ($op, $likeTerm) {
+                    $query->where('rfid_tag', $op, $likeTerm)
+                        ->orWhere('school_id', $op, $likeTerm);
                 })
                 ->first();
 
             if (! $patron) {
-                session()->flash('kiosk_error', 'Invalid Or Unregistered RFID Card Scanned.');
+                $this->dispatch('toast', type: 'error', message: 'Invalid Or Unregistered RFID Card Scanned.');
+                $this->requestInputFocus();
                 return;
             }
 
             if (Str::lower(trim((string) $patron->status)) !== 'active') {
-                session()->flash('kiosk_error', 'Patron Account Is Currently Inactive.');
+                $this->dispatch('toast', type: 'error', message: 'Patron Account Is Currently Inactive.');
+                $this->requestInputFocus();
                 return;
             }
 
-            $today = now()->toDateString();
+            $today = $now->toDateString();
             $status = '';
 
-            DB::transaction(function () use ($patron, $today, &$status) {
-                $activeLog = PatronLog::where('patron_id', $patron->id)
+            DB::transaction(function () use ($patron, $today, $now, &$status): void {
+                $activeLog = PatronLog::query()
+                    ->where('patron_id', $patron->id)
                     ->where('log_date', $today)
                     ->whereNull('time_out')
-                    ->latest()
+                    ->latest('id')
                     ->lockForUpdate()
                     ->first();
 
                 if ($activeLog) {
-                    $activeLog->update(['time_out' => now()]);
-                    $status = 'LOGGED OUT';
+                    $activeLog->update([
+                        'time_out' => $now,
+                    ]);
+                    $status = 'logged out';
                 } else {
-                    PatronLog::create([
+                    PatronLog::query()->create([
                         'patron_id' => $patron->id,
-                        'time_in'   => now(),
+                        'time_in'   => $now,
                         'log_date'  => $today,
                     ]);
-                    $status = 'LOGGED IN';
+                    $status = 'logged in';
                 }
             });
 
-            // Immediately replace any currently displayed scan and reset the 10-second timer
             $this->scannedPatron = $patron;
             $this->actionStatus = $status;
-            $this->actionTime = now()->format('h:i:s A');
+            $this->actionTime = $now->format('h:i:s A');
             $this->scanSequence++;
             $this->showResultModal = true;
 
+            $this->dispatch('toast', type: 'success', message: "Patron {$status} at {$this->actionTime}.");
             $this->dispatch('patron-scanned', sequence: $this->scanSequence);
+            $this->requestInputFocus();
         } catch (Throwable $e) {
             Log::error('Kiosk scan error: ' . $e->getMessage(), [
                 'exception' => $e,
             ]);
-            session()->flash('kiosk_error', 'An Unexpected System Error Occurred. Please Try Scanning Again.');
+            $this->dispatch('toast', type: 'error', message: 'An Unexpected System Error Occurred. Please Try Scanning Again.');
+            $this->requestInputFocus();
         }
     }
 
     public function closeResultModal(): void
     {
-        $this->showResultModal = false;
-        $this->scannedPatron = null;
-        $this->actionStatus = '';
-        $this->actionTime = '';
+        try {
+            $this->showResultModal = false;
+            $this->scannedPatron = null;
+            $this->actionStatus = '';
+            $this->actionTime = '';
+            $this->requestInputFocus();
+        } catch (Throwable $e) {
+            Log::error('Failed closing kiosk result modal: ' . $e->getMessage(), [
+                'exception' => $e,
+            ]);
+        }
     }
 
     public function exitKiosk(): void
     {
         try {
             session()->forget(['kiosk_authenticated', 'kiosk_session', 'kiosk_unlocked_by']);
+            session()->regenerateToken();
+            $this->dispatch('toast', type: 'success', message: 'Kiosk terminal locked.');
             $this->redirectRoute('kiosk.login', navigate: true);
         } catch (Throwable $e) {
             Log::error('Failed exiting kiosk terminal: ' . $e->getMessage(), [
@@ -153,6 +209,11 @@ class PatronKiosk extends Component
 
     public function render()
     {
-        return view('livewire.kiosk.patron-kiosk');
+        $start = now()->setTimeFromTimeString($this->startTime);
+        $end = now()->setTimeFromTimeString($this->endTime);
+
+        return view('livewire.kiosk.patron-kiosk', [
+            'operatingHoursLabel' => $start->format('g:i A') . ' – ' . $end->format('g:i A'),
+        ]);
     }
 }

@@ -1,21 +1,26 @@
-<?php
+<?php // app/Livewire/AssetDetails/AuthorsTab.php
 
 namespace App\Livewire\AssetDetails;
 
+use App\Livewire\Helpers\SanitizesInputs;
 use App\Models\Author;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\WithPagination;
-use App\Livewire\Helpers\SanitizesInputs;
+use Throwable;
 
 class AuthorsTab extends Component
 {
     use WithPagination, SanitizesInputs;
 
     public string $search = '';
+    public int $perPage = 10;
 
     // Modal state & form inputs
     public bool $showModal = false;
@@ -52,6 +57,13 @@ class AuthorsTab extends Component
         $this->resetPage();
     }
 
+    public function updatedPerPage($value): void
+    {
+        $allowed = [10, 25, 50];
+        $this->perPage = in_array((int) $value, $allowed, true) ? (int) $value : 10;
+        $this->resetPage();
+    }
+
     public function openCreateModal(): void
     {
         $this->resetValidation();
@@ -63,33 +75,45 @@ class AuthorsTab extends Component
     {
         $this->resetValidation();
         $this->authorIdBeingEdited = $author->id;
-        $this->name = $author->name;
+        $this->name = Str::title((string) $author->name);
         $this->showModal = true;
     }
 
     public function saveAuthor(): void
     {
         $this->cleanFields(['name']);
+        $this->name = Str::lower(trim($this->name));
 
-        // Now validate the cleaned data
         $this->validate();
 
         try {
-            Author::updateOrCreate(
-                ['id' => $this->authorIdBeingEdited],
-                ['name' => $this->name]
-            );
+            $message = DB::transaction(function () {
+                if ($this->authorIdBeingEdited) {
+                    $author = Author::lockForUpdate()->findOrFail($this->authorIdBeingEdited);
+                    $author->update(['name' => $this->name]);
+
+                    return 'Author updated successfully.';
+                }
+
+                Author::create(['name' => $this->name]);
+
+                return 'Author created successfully.';
+            });
+
+            $this->showModal = false;
+            $this->reset(['name', 'authorIdBeingEdited']);
+            $this->dispatch('toast', message: $message, type: 'success');
         } catch (UniqueConstraintViolationException $e) {
-            // Converts database constraint failures into inline field errors
             throw ValidationException::withMessages([
                 'name' => 'An author with this name already exists.',
             ]);
+        } catch (Throwable $e) {
+            Log::error('Failed saving author in AuthorsTab::saveAuthor: ' . $e->getMessage(), [
+                'author_id' => $this->authorIdBeingEdited,
+                'exception' => $e,
+            ]);
+            $this->dispatch('toast', message: 'Unable to save author right now.', type: 'error');
         }
-
-        $message = $this->authorIdBeingEdited ? 'Author updated successfully.' : 'Author created successfully.';
-
-        $this->showModal = false;
-        $this->dispatch('toast', message: $message, type: 'success');
     }
 
     public function confirmDelete(int $id): void
@@ -102,15 +126,28 @@ class AuthorsTab extends Component
     {
         if ($this->authorIdBeingDeleted) {
             try {
-                $author = Author::find($this->authorIdBeingDeleted);
+                DB::transaction(function () {
+                    $author = Author::lockForUpdate()->find($this->authorIdBeingDeleted);
 
-                if ($author) {
+                    if (! $author) {
+                        return;
+                    }
+
                     $author->delete();
                     $this->dispatch('toast', message: 'Author deleted successfully.', type: 'success');
-                }
+                });
             } catch (QueryException $e) {
-                // Catches FK foreign key restrictions (e.g., PostgreSQL 23503)
+                Log::error('Author deletion query error in AuthorsTab::deleteAuthor: ' . $e->getMessage(), [
+                    'author_id' => $this->authorIdBeingDeleted,
+                    'exception' => $e,
+                ]);
                 $this->dispatch('toast', message: 'Cannot delete: This author is linked to existing asset records.', type: 'error');
+            } catch (Throwable $e) {
+                Log::error('Author deletion failed in AuthorsTab::deleteAuthor: ' . $e->getMessage(), [
+                    'author_id' => $this->authorIdBeingDeleted,
+                    'exception' => $e,
+                ]);
+                $this->dispatch('toast', message: 'Unable to delete author right now.', type: 'error');
             }
         }
 
@@ -121,13 +158,14 @@ class AuthorsTab extends Component
     public function render()
     {
         $likeOperator = config('database.default') === 'pgsql' ? 'ilike' : 'like';
+        $searchTerm = Str::lower(trim($this->search));
 
         $authors = Author::query()
-            ->when($this->search, function ($query) use ($likeOperator) {
-                $query->where('name', $likeOperator, "%{$this->search}%");
+            ->when($searchTerm !== '', function ($query) use ($likeOperator, $searchTerm) {
+                $query->where('name', $likeOperator, "%{$searchTerm}%");
             })
             ->latest()
-            ->paginate(10);
+            ->paginate($this->perPage);
 
         return view('livewire.asset-details.authors-tab', [
             'authors' => $authors,

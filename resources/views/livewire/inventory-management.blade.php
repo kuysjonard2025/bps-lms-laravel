@@ -1,4 +1,4 @@
-<?php // resources/views/livewire/inventory-management.blade.php ?>
+{{-- resources/views/livewire/inventory-management.blade.php --}}
 @php
     use Illuminate\Support\Str;
 @endphp
@@ -164,7 +164,7 @@
                         open: false,
                         query: @entangle('assetTypeSearch'),
                         selectedId: @entangle('assetTypeFilter'),
-                        items: @js($assetTypes->map(fn ($t) => ['id' => (string) $t->id, 'name' => (string) $t->name])->values()),
+                        items: @js($assetTypes->map(fn ($t) => ['id' => (string) $t->id, 'name' => Str::title((string) $t->name)])->values()),
                         get filtered() {
                             const q = (this.query || '').trim().toLowerCase();
                             if (!q || q === 'all asset types') return this.items;
@@ -284,6 +284,10 @@
 
         {{-- Table Container --}}
         <div class="bg-surface-card rounded-2xl border border-surface-border shadow-2xs overflow-hidden">
+            <div wire:loading.flex wire:target="search,assetTypeFilter,assetTypeSearch,perPage,previousPage,nextPage,gotoPage" class="items-center justify-center gap-2 py-2.5 text-xs font-medium text-brand-primary bg-brand-tint-light border-b border-surface-border">
+                <span>Updating inventory breakdown...</span>
+            </div>
+
             <div class="overflow-x-auto">
                 <table class="min-w-full text-left border-collapse text-xs text-content-body">
                     <thead>
@@ -316,7 +320,7 @@
                                 <td class="px-4 py-3 whitespace-nowrap">
                                     <div class="font-bold text-content-heading">{{ Str::title((string) $catalog->title) }}</div>
                                     @if ($catalog->isbn_issn)
-                                        <div class="text-[11px] text-content-muted font-mono">ISBN: {{ $catalog->isbn_issn }}</div>
+                                        <div class="text-[11px] text-content-muted font-mono">ISBN: {{ Str::upper((string) $catalog->isbn_issn) }}</div>
                                     @endif
                                 </td>
                                 <td class="px-4 py-3 whitespace-nowrap text-content-body">
@@ -368,12 +372,71 @@
                     </tbody>
                 </table>
             </div>
-        </div>
 
-        @if (method_exists($catalogs, 'hasPages') && $catalogs->hasPages())
-            <div class="pt-1">
-                {{ $catalogs->links() }}
+            {{-- Always-Visible Pagination Footer --}}
+            <div wire:key="inventory-pagination-footer" class="px-4 sm:px-6 py-3 border-t border-surface-border bg-surface-canvas/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-3 text-xs text-content-body">
+                    <span>
+                        Showing
+                        <strong class="text-content-heading">{{ $catalogs->firstItem() ?? 0 }}</strong>
+                        to
+                        <strong class="text-content-heading">{{ $catalogs->lastItem() ?? 0 }}</strong>
+                        of
+                        <strong class="text-content-heading">{{ $catalogs->total() }}</strong>
+                        entries
+                    </span>
+
+                    <div class="flex items-center gap-1">
+                        <span class="text-content-muted">Show:</span>
+                        @foreach ([10, 25, 50] as $size)
+                            <button
+                                type="button"
+                                wire:click="$set('perPage', {{ $size }})"
+                                class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                            >
+                                {{ $size }}
+                            </button>
+                        @endforeach
+                    </div>
+                </div>
+
+                @if ($catalogs->lastPage() > 1)
+                    <nav aria-label="Inventory Pagination Navigation" class="flex items-center gap-1.5 overflow-x-auto self-start sm:self-auto">
+                        <button
+                            type="button"
+                            wire:click="previousPage('inventoryPage')"
+                            wire:loading.attr="disabled"
+                            @if ($catalogs->onFirstPage()) disabled @endif
+                            class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $catalogs->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                        >
+                            Prev
+                        </button>
+
+                        @for ($page = 1; $page <= $catalogs->lastPage(); $page++)
+                            <button
+                                type="button"
+                                wire:key="inv-page-btn-{{ $page }}"
+                                wire:click="gotoPage({{ $page }}, 'inventoryPage')"
+                                wire:loading.attr="disabled"
+                                aria-current="{{ $catalogs->currentPage() === $page ? 'page' : 'false' }}"
+                                class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $catalogs->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                            >
+                                {{ $page }}
+                            </button>
+                        @endfor
+
+                        <button
+                            type="button"
+                            wire:click="nextPage('inventoryPage')"
+                            wire:loading.attr="disabled"
+                            @if (! $catalogs->hasMorePages()) disabled @endif
+                            class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $catalogs->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                        >
+                            Next
+                        </button>
+                    </nav>
+                @endif
             </div>
-        @endif
+        </div>
     </section>
 </div>

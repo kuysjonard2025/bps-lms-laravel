@@ -1,4 +1,4 @@
-<?php // resources/views/livewire/acquisitions.blade.php ?>
+{{-- resources/views/livewire/acquisitions.blade.php --}}
 @php
     use Illuminate\Support\Str;
 @endphp
@@ -78,6 +78,10 @@
 
     {{-- Data Table --}}
     <div class="overflow-x-auto border border-surface-border rounded-2xl shadow-2xs bg-surface-card">
+        <div wire:loading.flex wire:target="search,perPage,previousPage,nextPage,gotoPage" class="items-center justify-center gap-2 py-2.5 text-xs font-medium text-brand-primary bg-brand-tint-light border-b border-surface-border">
+            <span>Updating acquisition records...</span>
+        </div>
+
         <table class="w-full text-left text-xs text-content-body table-auto">
             <thead class="bg-surface-canvas text-content-muted uppercase tracking-wider text-[11px] font-semibold border-b border-surface-border">
                 <tr>
@@ -109,28 +113,28 @@
                     @endphp
                     <tr wire:key="acq-row-{{ $acq->id }}" class="hover:bg-surface-canvas/70 transition-colors">
                         <td class="px-3 py-3 whitespace-nowrap">
-                            <div class="font-mono font-bold text-brand-primary uppercase">{{ $acq->acquisition_number }}</div>
+                            <div class="font-mono font-bold text-brand-primary uppercase">{{ strtoupper((string) $acq->acquisition_number) }}</div>
                         </td>
                         <td class="px-3 py-3 whitespace-nowrap">
-                            <div class="font-mono text-content-body uppercase">{{ $acq->transaction_number }}</div>
+                            <div class="font-mono text-content-body uppercase">{{ strtoupper((string) $acq->transaction_number) }}</div>
                         </td>
                         <td class="px-3 py-3 whitespace-nowrap">
-                            <span class="px-2.5 py-0.5 text-[10px] font-semibold rounded-full uppercase inline-block {{ match($acq->status) {
+                            <span class="px-2.5 py-0.5 text-[10px] font-semibold rounded-full uppercase inline-block {{ match(Str::lower((string) $acq->status)) {
                                 'pending' => 'bg-brand-secondary/15 text-brand-secondary',
                                 'partial' => 'bg-brand-tint text-brand-primary',
                                 'delivered' => 'bg-brand-tint-light text-brand-primary',
                                 default => 'bg-surface-canvas text-content-heading border border-surface-border'
                             } }}">
-                                {{ $acq->status }}
+                                {{ strtoupper((string) $acq->status) }}
                             </span>
                         </td>
                         <td class="px-3 py-3 whitespace-nowrap">
-                            <span class="px-2.5 py-0.5 text-[10px] font-semibold rounded-full uppercase inline-block {{ $acq->delivery_type === 'donation' ? 'bg-brand-tint text-brand-primary' : 'bg-brand-tint-light text-brand-primary' }}">
-                                {{ $acq->delivery_type }}
+                            <span class="px-2.5 py-0.5 text-[10px] font-semibold rounded-full uppercase inline-block {{ Str::lower((string) $acq->delivery_type) === 'donation' ? 'bg-brand-tint text-brand-primary' : 'bg-brand-tint-light text-brand-primary' }}">
+                                {{ strtoupper((string) $acq->delivery_type) }}
                             </span>
                         </td>
                         <td class="px-3 py-3 whitespace-nowrap font-mono text-content-body">
-                            {{ $acq->catalog?->isbn_issn ?? 'N/A' }}
+                            {{ $acq->catalog?->isbn_issn ? strtoupper((string) $acq->catalog->isbn_issn) : 'N/A' }}
                         </td>
                         <td class="px-4 py-3 whitespace-nowrap font-semibold text-content-heading max-w-xs truncate" title="{{ $catalogTitle ? Str::title($catalogTitle) : '—' }}">
                             {{ $catalogTitle ? Str::title($catalogTitle) : '—' }}
@@ -167,10 +171,71 @@
                 @endforelse
             </tbody>
         </table>
-    </div>
 
-    <div class="px-3 py-2 bg-surface-card border border-surface-border rounded-2xl shadow-2xs">
-        {{ $acquisitions->links() }}
+        {{-- Always-Visible Pagination Footer --}}
+        <div wire:key="acquisitions-pagination-footer" class="px-4 sm:px-6 py-3 border-t border-surface-border bg-surface-canvas/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3 text-xs text-content-body">
+                <span>
+                    Showing
+                    <strong class="text-content-heading">{{ $acquisitions->firstItem() ?? 0 }}</strong>
+                    to
+                    <strong class="text-content-heading">{{ $acquisitions->lastItem() ?? 0 }}</strong>
+                    of
+                    <strong class="text-content-heading">{{ $acquisitions->total() }}</strong>
+                    entries
+                </span>
+
+                <div class="flex items-center gap-1">
+                    <span class="text-content-muted">Show:</span>
+                    @foreach ([10, 25, 50] as $size)
+                        <button
+                            type="button"
+                            wire:click="$set('perPage', {{ $size }})"
+                            class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $size }}
+                        </button>
+                    @endforeach
+                </div>
+            </div>
+
+            @if ($acquisitions->lastPage() > 1)
+                <nav aria-label="Pagination Navigation" class="flex items-center gap-1.5 overflow-x-auto self-start sm:self-auto">
+                    <button
+                        type="button"
+                        wire:click="previousPage('acquisitionsPage')"
+                        wire:loading.attr="disabled"
+                        @if ($acquisitions->onFirstPage()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $acquisitions->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Prev
+                    </button>
+
+                    @for ($page = 1; $page <= $acquisitions->lastPage(); $page++)
+                        <button
+                            type="button"
+                            wire:key="acq-page-btn-{{ $page }}"
+                            wire:click="gotoPage({{ $page }}, 'acquisitionsPage')"
+                            wire:loading.attr="disabled"
+                            aria-current="{{ $acquisitions->currentPage() === $page ? 'page' : 'false' }}"
+                            class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $acquisitions->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $page }}
+                        </button>
+                    @endfor
+
+                    <button
+                        type="button"
+                        wire:click="nextPage('acquisitionsPage')"
+                        wire:loading.attr="disabled"
+                        @if (! $acquisitions->hasMorePages()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $acquisitions->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Next
+                    </button>
+                </nav>
+            @endif
+        </div>
     </div>
 
     {{-- Create / Edit Modal --}}
@@ -293,7 +358,7 @@
                                     open: false,
                                     search: '',
                                     selectedId: @entangle('vendor_id'),
-                                    vendors: @js($vendors->map(fn($v) => ['id' => $v->id, 'name' => $v->company_name])),
+                                    vendors: @js($vendors->map(fn($v) => ['id' => $v->id, 'name' => Str::title((string) $v->company_name)])),
                                     get filteredVendors() {
                                         if (this.search.trim() === '') return this.vendors;
                                         const term = this.search.trim().toLowerCase();
@@ -312,7 +377,7 @@
                                     @click="open = !open; if (open) { search = ''; $nextTick(() => $refs.vendorSearch?.focus()); }"
                                     class="w-full text-xs rounded-xl border border-surface-border p-2 bg-surface-canvas text-content-heading shadow-2xs flex justify-between items-center gap-2 cursor-pointer select-none focus-visible:outline-none focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 transition"
                                 >
-                                    <span :class="selectedId ? 'text-content-heading font-semibold capitalize truncate' : 'text-content-muted truncate'" x-text="selectedName"></span>
+                                    <span :class="selectedId ? 'text-content-heading font-semibold truncate' : 'text-content-muted truncate'" x-text="selectedName"></span>
                                     <x-heroicon-o-chevron-down class="w-4 h-4 text-content-muted shrink-0 transition-transform" ::class="open ? 'rotate-180 text-brand-primary' : ''" aria-hidden="true" />
                                 </button>
 
@@ -331,7 +396,7 @@
                                         <template x-for="vendor in filteredVendors" :key="vendor.id">
                                             <li
                                                 @click="selectedId = vendor.id; open = false; search = ''; $wire.set('vendor_id', vendor.id);"
-                                                class="px-3 py-2 text-xs hover:bg-brand-tint-light hover:text-brand-primary cursor-pointer capitalize flex items-center justify-between transition-colors"
+                                                class="px-3 py-2 text-xs hover:bg-brand-tint-light hover:text-brand-primary cursor-pointer flex items-center justify-between transition-colors"
                                                 :class="String(selectedId) === String(vendor.id) ? 'bg-brand-tint-light font-semibold text-brand-primary' : 'text-content-body'"
                                             >
                                                 <span x-text="vendor.name"></span>
@@ -348,7 +413,7 @@
                         @if ($this->selectedVendor)
                             <div class="mt-2.5 p-2.5 sm:p-3 bg-brand-tint-light/70 border border-brand-primary/25 rounded-xl text-xs space-y-1 text-content-body">
                                 <div class="font-bold text-content-heading flex items-center justify-between border-b border-brand-primary/20 pb-1">
-                                    <span class="capitalize">{{ $this->selectedVendor->company_name }}</span>
+                                    <span>{{ Str::title((string) $this->selectedVendor->company_name) }}</span>
                                     @if ($this->selectedVendor->contact_first_name || $this->selectedVendor->contact_last_name)
                                         <span class="text-[10px] font-semibold text-brand-primary bg-brand-tint px-1.5 py-0.5 rounded shrink-0 ml-2">
                                             {{ Str::title(trim($this->selectedVendor->contact_first_name . ' ' . ($this->selectedVendor->contact_middle_name ? substr($this->selectedVendor->contact_middle_name, 0, 1) . '. ' : '') . $this->selectedVendor->contact_last_name)) }}
@@ -358,7 +423,7 @@
                                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-1 text-[11px] pt-1">
                                     @if ($this->selectedVendor->contact_email)
                                         <div class="truncate">
-                                            <strong class="text-content-heading">Email:</strong> <span class="lowercase">{{ $this->selectedVendor->contact_email }}</span>
+                                            <strong class="text-content-heading">Email:</strong> <span class="lowercase">{{ Str::lower((string) $this->selectedVendor->contact_email) }}</span>
                                         </div>
                                     @endif
                                     @if ($this->selectedVendor->contact_number)
@@ -367,8 +432,8 @@
                                         </div>
                                     @endif
                                     @if ($this->selectedVendor->company_address)
-                                        <div class="col-span-1 sm:col-span-2 capitalize">
-                                            <strong class="text-content-heading">Address:</strong> {{ $this->selectedVendor->company_address }}
+                                        <div class="col-span-1 sm:col-span-2">
+                                            <strong class="text-content-heading">Address:</strong> {{ Str::title((string) $this->selectedVendor->company_address) }}
                                         </div>
                                     @endif
                                 </div>
@@ -396,7 +461,7 @@
                                     open: false,
                                     search: '',
                                     selectedId: @entangle('catalog_id'),
-                                    catalogs: @js($catalogs->map(fn($c) => ['id' => $c->id, 'title' => $c->title, 'isbn' => $c->isbn_issn])),
+                                    catalogs: @js($catalogs->map(fn($c) => ['id' => $c->id, 'title' => Str::title((string) $c->title), 'isbn' => $c->isbn_issn ? strtoupper((string) $c->isbn_issn) : null])),
                                     get filteredCatalogs() {
                                         if (this.search.trim() === '') return this.catalogs;
                                         const term = this.search.trim().toLowerCase();
@@ -415,7 +480,7 @@
                                     @click="open = !open; if (open) { search = ''; $nextTick(() => $refs.catalogSearch?.focus()); }"
                                     class="w-full text-xs rounded-xl border border-surface-border p-2 bg-surface-canvas text-content-heading shadow-2xs flex justify-between items-center gap-2 cursor-pointer select-none focus-visible:outline-none focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 transition"
                                 >
-                                    <span :class="selectedId ? 'text-content-heading font-semibold capitalize truncate' : 'text-content-muted truncate'" x-text="selectedName"></span>
+                                    <span :class="selectedId ? 'text-content-heading font-semibold truncate' : 'text-content-muted truncate'" x-text="selectedName"></span>
                                     <x-heroicon-o-chevron-down class="w-4 h-4 text-content-muted shrink-0 transition-transform" ::class="open ? 'rotate-180 text-brand-primary' : ''" aria-hidden="true" />
                                 </button>
 
@@ -434,7 +499,7 @@
                                         <template x-for="catalog in filteredCatalogs" :key="catalog.id">
                                             <li
                                                 @click="selectedId = catalog.id; open = false; search = ''; $wire.set('catalog_id', catalog.id);"
-                                                class="px-3 py-2 text-xs hover:bg-brand-tint-light cursor-pointer capitalize flex items-center justify-between gap-2 transition-colors"
+                                                class="px-3 py-2 text-xs hover:bg-brand-tint-light cursor-pointer flex items-center justify-between gap-2 transition-colors"
                                                 :class="String(selectedId) === String(catalog.id) ? 'bg-brand-tint-light font-semibold text-brand-primary' : 'text-content-body'"
                                             >
                                                 <div>
@@ -457,24 +522,24 @@
                             <div class="font-bold text-content-heading border-b border-brand-primary/20 pb-1 flex justify-between items-center gap-2">
                                 <span>Catalog Reference</span>
                                 <span class="text-[10px] font-semibold text-brand-primary bg-brand-tint px-1.5 py-0.5 rounded uppercase font-mono shrink-0">
-                                    ISBN/ISSN: {{ $this->selectedCatalog->isbn_issn ?: 'N/A' }}
+                                    ISBN/ISSN: {{ $this->selectedCatalog->isbn_issn ? strtoupper((string) $this->selectedCatalog->isbn_issn) : 'N/A' }}
                                 </span>
                             </div>
-                            <div class="grid grid-cols-2 gap-1.5 text-content-body text-[11px] pt-1 capitalize">
+                            <div class="grid grid-cols-2 gap-1.5 text-content-body text-[11px] pt-1">
                                 <div>
-                                    <strong class="text-content-heading">Author:</strong> {{ $this->selectedCatalog->author?->name ?? 'N/A' }}
+                                    <strong class="text-content-heading">Author:</strong> {{ $this->selectedCatalog->author?->name ? Str::title((string) $this->selectedCatalog->author->name) : 'N/A' }}
                                 </div>
                                 <div>
-                                    <strong class="text-content-heading">Type:</strong> {{ $this->selectedCatalog->assetType?->name ?? 'N/A' }}
+                                    <strong class="text-content-heading">Type:</strong> {{ $this->selectedCatalog->assetType?->name ? Str::title((string) $this->selectedCatalog->assetType->name) : 'N/A' }}
                                 </div>
                                 <div>
-                                    <strong class="text-content-heading">General Reference:</strong> {{ $this->selectedCatalog->generalReference?->name ?? ($this->selectedCatalog->general_reference ?? 'N/A') }}
+                                    <strong class="text-content-heading">General Reference:</strong> {{ ($this->selectedCatalog->generalReference?->name ?? $this->selectedCatalog->general_reference) ? Str::title((string) ($this->selectedCatalog->generalReference?->name ?? $this->selectedCatalog->general_reference)) : 'N/A' }}
                                 </div>
                                 <div>
-                                    <strong class="text-content-heading">Publisher:</strong> {{ $this->selectedCatalog->publisher?->name ?? 'N/A' }}
+                                    <strong class="text-content-heading">Publisher:</strong> {{ $this->selectedCatalog->publisher?->name ? Str::title((string) $this->selectedCatalog->publisher->name) : 'N/A' }}
                                 </div>
                                 <div class="col-span-2">
-                                    <strong class="text-content-heading">Edition:</strong> {{ $this->selectedCatalog->edition ?: 'N/A' }}
+                                    <strong class="text-content-heading">Edition:</strong> {{ $this->selectedCatalog->edition ? Str::title((string) $this->selectedCatalog->edition) : 'N/A' }}
                                 </div>
                             </div>
                         </div>
@@ -641,10 +706,10 @@
                 <div class="bg-surface-canvas px-5 py-3.5 border-b border-surface-border flex justify-between items-start gap-3 shrink-0">
                     <div>
                         <h3 id="acq-accessions-modal-title" class="text-xs sm:text-sm font-bold text-content-heading uppercase">
-                            Accession Items for: <span class="text-brand-primary font-mono">{{ $viewingAcquisition->acquisition_number }}</span>
+                            Accession Items for: <span class="text-brand-primary font-mono">{{ strtoupper((string) $viewingAcquisition->acquisition_number) }}</span>
                         </h3>
                         <p class="text-[11px] text-content-body mt-0.5">
-                            Title: <span class="font-semibold text-content-heading capitalize">{{ $viewingAcquisition->catalog?->title ?? 'N/A' }}</span>
+                            Title: <span class="font-semibold text-content-heading">{{ $viewingAcquisition->catalog?->title ? Str::title((string) $viewingAcquisition->catalog->title) : 'N/A' }}</span>
                             <span class="text-content-muted">(Ordered: {{ $viewingAcquisition->quantity_ordered }} | Received: {{ $viewingAcquisition->quantity_received }} | Accessioned: {{ $viewingAcquisition->accessions->count() }})</span>
                         </p>
                     </div>
@@ -673,30 +738,30 @@
                                 @forelse($viewingAcquisition->accessions as $index => $item)
                                     <tr wire:key="acq-acc-item-{{ $item->id }}" class="hover:bg-surface-canvas/70 transition-colors">
                                         <td class="px-3 py-2 font-mono text-content-muted whitespace-nowrap">{{ $index + 1 }}</td>
-                                        <td class="px-3 py-2 font-mono font-bold text-content-heading whitespace-nowrap">{{ $item->accession_number }}</td>
+                                        <td class="px-3 py-2 font-mono font-bold text-content-heading whitespace-nowrap">{{ strtoupper((string) $item->accession_number) }}</td>
                                         <td class="px-3 py-2 whitespace-nowrap">
                                             <span class="px-2.5 py-0.5 text-[10px] font-semibold rounded-full uppercase inline-block
-                                                {{ match($item->condition) {
+                                                {{ match(Str::lower((string) $item->condition)) {
                                                     'new', 'good' => 'bg-brand-tint-light text-brand-primary',
                                                     'minor damage', 'severe damaged' => 'bg-brand-tint text-brand-primary',
                                                     'lost', 'missing' => 'bg-brand-secondary/15 text-brand-secondary',
                                                     default => 'bg-surface-canvas text-content-heading border border-surface-border'
                                                 } }}">
-                                                {{ $item->condition }}
+                                                {{ strtoupper((string) $item->condition) }}
                                             </span>
                                         </td>
                                         <td class="px-3 py-2 whitespace-nowrap">
                                             <span class="px-2.5 py-0.5 text-[10px] font-semibold rounded-full uppercase inline-block
-                                                {{ match($item->status) {
+                                                {{ match(Str::lower((string) $item->status)) {
                                                     'available' => 'bg-brand-tint-light text-brand-primary',
                                                     'on loan', 'stored', 'under maintenance' => 'bg-brand-tint text-brand-primary',
                                                     'dumped' => 'bg-brand-secondary/15 text-brand-secondary',
                                                     default => 'bg-surface-canvas text-content-heading border border-surface-border'
                                                 } }}">
-                                                {{ $item->status }}
+                                                {{ strtoupper((string) $item->status) }}
                                             </span>
                                         </td>
-                                        <td class="px-3 py-2 text-content-body">{{ $item->remarks ?: '—' }}</td>
+                                        <td class="px-3 py-2 text-content-body">{{ $item->remarks ? Str::title((string) $item->remarks) : '—' }}</td>
                                     </tr>
                                 @empty
                                     <tr>

@@ -1,4 +1,4 @@
-<?php // resources/views/livewire/patron-records.blade.php ?>
+{{-- resources/views/livewire/patron-records.blade.php --}}
 @php
     use Illuminate\Support\Str;
 @endphp
@@ -20,7 +20,7 @@
             <div class="space-y-3">
                 <h2 class="text-xs font-bold text-content-heading uppercase tracking-wider">Patron Directory</h2>
 
-                <div class="flex items-center gap-2">
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     <div class="relative flex-1">
                         <label for="patron-directory-search" class="sr-only">Search patron name or ID number</label>
                         <input
@@ -40,7 +40,7 @@
                         <select
                             id="patron-status-filter"
                             wire:model.live="statusFilter"
-                            class="py-2 px-3 text-xs rounded-xl border border-surface-border bg-surface-canvas text-content-heading focus:bg-surface-card focus:border-brand-primary focus:outline-none focus:ring-4 focus:ring-brand-primary/15 transition"
+                            class="w-full sm:w-auto py-2 px-3 text-xs rounded-xl border border-surface-border bg-surface-canvas text-content-heading focus:bg-surface-card focus:border-brand-primary focus:outline-none focus:ring-4 focus:ring-brand-primary/15 transition"
                         >
                             <option value="all">All Status</option>
                             <option value="active">Active</option>
@@ -50,15 +50,20 @@
                 </div>
             </div>
 
+            <div wire:loading.flex wire:target="search,statusFilter,patronPerPage,previousPage,nextPage,gotoPage" class="items-center justify-center gap-2 py-2 text-xs font-medium text-brand-primary bg-brand-tint-light rounded-xl border border-surface-border">
+                <span>Updating patron directory...</span>
+            </div>
+
             {{-- Patron Cards List --}}
             <div class="space-y-2 max-h-[600px] overflow-y-auto pr-1">
                 @forelse ($patrons as $p)
                     @php
                         $isSelected = $selectedPatronId === $p->id;
-                        $typeLower = strtolower(trim($p->patronType?->name ?? ''));
+                        $typeLower = Str::lower(trim((string) ($p->patronType?->name ?? '')));
                         $idLabel = $typeLower === 'student' ? 'Student #' : 'Employee #';
                         $pMiddle = $p->middle_name ? mb_substr(trim($p->middle_name), 0, 1) . '.' : '';
-                        $pFullName = Str::title(trim("{$p->first_name} {$pMiddle} {$p->last_name}")) . ($p->suffix ? ' ' . strtoupper(trim($p->suffix)) : '');
+                        $pFullName = Str::title(trim("{$p->first_name} {$pMiddle} {$p->last_name}")) . ($p->suffix ? ' ' . Str::upper(trim($p->suffix)) : '');
+                        $statusLower = Str::lower((string) ($p->status ?? 'inactive'));
                     @endphp
                     <div
                         wire:key="patron-card-{{ $p->id }}"
@@ -71,16 +76,16 @@
                     >
                         <div class="flex items-center gap-3 min-w-0">
                             <div class="w-10 h-10 rounded-xl font-bold flex items-center justify-center text-sm shrink-0 {{ $isSelected ? 'bg-brand-primary text-white' : 'bg-brand-tint text-brand-primary' }}">
-                                {{ mb_strtoupper(mb_substr($p->first_name ?? 'P', 0, 1)) }}
+                                {{ Str::upper(mb_substr($p->first_name ?? 'P', 0, 1)) }}
                             </div>
                             <div class="min-w-0">
                                 <h3 class="text-xs font-bold text-content-heading truncate">{{ $pFullName }}</h3>
-                                <p class="text-[11px] text-content-muted font-mono truncate">{{ $idLabel }}: {{ $p->school_id }}</p>
+                                <p class="text-[11px] text-content-muted font-mono truncate">{{ $idLabel }}: {{ Str::upper((string) $p->school_id) }}</p>
                                 <div class="flex items-center gap-1.5 mt-1 flex-wrap">
                                     <span class="text-[10px] px-2 py-0.5 rounded-full font-medium bg-surface-card border border-surface-border text-content-body">
                                         {{ $p->patronType?->name ? Str::title($p->patronType->name) : 'Unknown' }}
                                     </span>
-                                    <span class="text-[10px] font-semibold {{ $p->status === 'active' ? 'text-brand-primary' : 'text-brand-secondary' }}">
+                                    <span class="text-[10px] font-semibold {{ $statusLower === 'active' ? 'text-brand-primary' : 'text-brand-secondary' }}">
                                         &bull; {{ Str::title((string) $p->status) }}
                                     </span>
                                 </div>
@@ -104,21 +109,81 @@
                 @endforelse
             </div>
 
-            @if (method_exists($patrons, 'hasPages') && $patrons->hasPages())
-                <div class="pt-1">
-                    {{ $patrons->links() }}
+            {{-- Always-Visible Patron Directory Pagination Footer --}}
+            <div wire:key="patron-directory-pagination-footer" class="pt-3 border-t border-surface-border bg-surface-canvas/50 rounded-xl px-3 py-2.5 flex flex-col gap-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-content-body">
+                    <span>
+                        Showing
+                        <strong class="text-content-heading">{{ $patrons->firstItem() ?? 0 }}</strong>
+                        to
+                        <strong class="text-content-heading">{{ $patrons->lastItem() ?? 0 }}</strong>
+                        of
+                        <strong class="text-content-heading">{{ $patrons->total() }}</strong>
+                        entries
+                    </span>
+
+                    <div class="flex items-center gap-1">
+                        <span class="text-content-muted">Show:</span>
+                        @foreach ([10, 25, 50] as $size)
+                            <button
+                                type="button"
+                                wire:click="$set('patronPerPage', {{ $size }})"
+                                class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $patronPerPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                            >
+                                {{ $size }}
+                            </button>
+                        @endforeach
+                    </div>
                 </div>
-            @endif
+
+                @if ($patrons->lastPage() > 1)
+                    <nav aria-label="Patron Directory Pagination" class="flex items-center gap-1.5 overflow-x-auto">
+                        <button
+                            type="button"
+                            wire:click="previousPage('patronPage')"
+                            wire:loading.attr="disabled"
+                            @if ($patrons->onFirstPage()) disabled @endif
+                            class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $patrons->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                        >
+                            Prev
+                        </button>
+
+                        @for ($page = 1; $page <= $patrons->lastPage(); $page++)
+                            <button
+                                type="button"
+                                wire:key="pdir-page-btn-{{ $page }}"
+                                wire:click="gotoPage({{ $page }}, 'patronPage')"
+                                wire:loading.attr="disabled"
+                                aria-current="{{ $patrons->currentPage() === $page ? 'page' : 'false' }}"
+                                class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $patrons->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                            >
+                                {{ $page }}
+                            </button>
+                        @endfor
+
+                        <button
+                            type="button"
+                            wire:click="nextPage('patronPage')"
+                            wire:loading.attr="disabled"
+                            @if (! $patrons->hasMorePages()) disabled @endif
+                            class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $patrons->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                        >
+                            Next
+                        </button>
+                    </nav>
+                @endif
+            </div>
         </section>
 
         {{-- RIGHT PANEL: Patron Transaction Details (7 Columns) --}}
         <div class="lg:col-span-7 space-y-5">
             @if ($selectedPatron)
                 @php
-                    $selTypeLower = strtolower(trim($selectedPatron->patronType?->name ?? ''));
+                    $selTypeLower = Str::lower(trim((string) ($selectedPatron->patronType?->name ?? '')));
                     $selIdLabel = $selTypeLower === 'student' ? 'Student #' : 'Employee #';
                     $selMiddle = $selectedPatron->middle_name ? mb_substr(trim($selectedPatron->middle_name), 0, 1) . '.' : '';
-                    $selFullName = Str::title(trim("{$selectedPatron->first_name} {$selMiddle} {$selectedPatron->last_name}")) . ($selectedPatron->suffix ? ' ' . strtoupper(trim($selectedPatron->suffix)) : '');
+                    $selFullName = Str::title(trim("{$selectedPatron->first_name} {$selMiddle} {$selectedPatron->last_name}")) . ($selectedPatron->suffix ? ' ' . Str::upper(trim($selectedPatron->suffix)) : '');
+                    $selStatusLower = Str::lower((string) ($selectedPatron->status ?? 'inactive'));
                     $gradeSectionText = collect([
                         $selectedPatron->gradeLevel?->name ? Str::title($selectedPatron->gradeLevel->name) : null,
                         $selectedPatron->section?->name ? '(' . Str::title($selectedPatron->section->name) . ')' : null,
@@ -130,13 +195,13 @@
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b pb-4 border-surface-border/70">
                         <div class="flex items-center gap-4 min-w-0">
                             <div class="w-12 h-12 rounded-2xl bg-brand-primary text-white font-bold flex items-center justify-center text-lg shadow-2xs shrink-0">
-                                {{ mb_strtoupper(mb_substr($selectedPatron->first_name ?? 'P', 0, 1)) }}
+                                {{ Str::upper(mb_substr($selectedPatron->first_name ?? 'P', 0, 1)) }}
                             </div>
                             <div class="min-w-0">
                                 <h2 class="text-base sm:text-lg font-bold text-content-heading truncate">{{ $selFullName }}</h2>
                                 <p class="text-xs text-content-muted truncate">
-                                    {{ $selIdLabel }}: <strong class="text-brand-primary font-mono">{{ $selectedPatron->school_id }}</strong> &bull;
-                                    Email: <span class="text-content-body">{{ $selectedPatron->email ?? 'N/A' }}</span>
+                                    {{ $selIdLabel }}: <strong class="text-brand-primary font-mono">{{ Str::upper((string) $selectedPatron->school_id) }}</strong> &bull;
+                                    Email: <span class="text-content-body">{{ $selectedPatron->email ? Str::lower((string) $selectedPatron->email) : 'N/A' }}</span>
                                 </p>
                             </div>
                         </div>
@@ -147,9 +212,9 @@
                                 wire:click="togglePatronStatus({{ $selectedPatron->id }})"
                                 wire:target="togglePatronStatus({{ $selectedPatron->id }})"
                                 wire:loading.attr="disabled"
-                                class="px-3.5 py-1.5 text-xs font-semibold rounded-xl border transition cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary {{ $selectedPatron->status === 'active' ? 'border-brand-secondary/35 text-brand-secondary bg-brand-secondary/10 hover:bg-brand-secondary/15' : 'border-brand-primary/30 text-brand-primary bg-brand-tint-light hover:bg-brand-tint' }}"
+                                class="px-3.5 py-1.5 text-xs font-semibold rounded-xl border transition cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary {{ $selStatusLower === 'active' ? 'border-brand-secondary/35 text-brand-secondary bg-brand-secondary/10 hover:bg-brand-secondary/15' : 'border-brand-primary/30 text-brand-primary bg-brand-tint-light hover:bg-brand-tint' }}"
                             >
-                                {{ $selectedPatron->status === 'active' ? 'Deactivate Account' : 'Activate Account' }}
+                                {{ $selStatusLower === 'active' ? 'Deactivate Account' : 'Activate Account' }}
                             </button>
                             <button
                                 type="button"
@@ -175,7 +240,7 @@
                         </div>
                         <div class="bg-surface-canvas p-3 rounded-xl border border-surface-border">
                             <span class="text-content-muted text-[11px] font-semibold block">Account Status</span>
-                            <span class="font-bold mt-0.5 block {{ $selectedPatron->status === 'active' ? 'text-brand-primary' : 'text-brand-secondary' }}">
+                            <span class="font-bold mt-0.5 block {{ $selStatusLower === 'active' ? 'text-brand-primary' : 'text-brand-secondary' }}">
                                 {{ Str::title((string) $selectedPatron->status) }}
                             </span>
                         </div>
@@ -206,6 +271,10 @@
                     </div>
 
                     <div class="rounded-xl border border-surface-border overflow-hidden">
+                        <div wire:loading.flex wire:target="loanFilter,loanPerPage,previousPage,nextPage,gotoPage" class="items-center justify-center gap-2 py-2 text-xs font-medium text-brand-primary bg-brand-tint-light border-b border-surface-border">
+                            <span>Updating borrowing history...</span>
+                        </div>
+
                         <div class="overflow-x-auto">
                             <table class="min-w-full text-left border-collapse text-xs text-content-body">
                                 <thead>
@@ -225,16 +294,16 @@
                                 <tbody class="divide-y divide-surface-border/70 bg-surface-card">
                                     @forelse ($patronLoans as $loan)
                                         @php
-                                            $loanStatusLower = strtolower((string) ($loan->status ?? ''));
+                                            $loanStatusLower = Str::lower((string) ($loan->status ?? ''));
                                             $isOverdue = $loanStatusLower === 'borrowed' && $loan->due_at && $loan->due_at->isPast();
                                             $fineVal = (float) ($loan->fine_amount ?? 0);
                                         @endphp
                                         <tr wire:key="patron-loan-{{ $loan->id }}" class="hover:bg-surface-canvas/70 transition-colors">
                                             <td class="px-4 py-3 font-mono text-[11px] font-semibold text-brand-primary whitespace-nowrap">
-                                                {{ $loan->accession?->accession_number ?? 'N/A' }}
+                                                {{ $loan->accession?->accession_number ? Str::upper((string) $loan->accession->accession_number) : 'N/A' }}
                                             </td>
                                             <td class="px-4 py-3 font-mono text-[11px] text-content-muted whitespace-nowrap">
-                                                {{ $loan->accession?->catalog?->isbn_issn ?? 'N/A' }}
+                                                {{ $loan->accession?->catalog?->isbn_issn ? Str::upper((string) $loan->accession->catalog->isbn_issn) : 'N/A' }}
                                             </td>
                                             <td class="px-4 py-3 font-semibold text-content-heading whitespace-nowrap">
                                                 {{ $loan->accession?->catalog?->title ? Str::title($loan->accession->catalog->title) : '-' }}
@@ -278,13 +347,72 @@
                                 </tbody>
                             </table>
                         </div>
-                    </div>
 
-                    @if ($patronLoans && method_exists($patronLoans, 'hasPages') && $patronLoans->hasPages())
-                        <div class="pt-1">
-                            {{ $patronLoans->links() }}
+                        {{-- Always-Visible Patron Loans Pagination Footer --}}
+                        <div wire:key="patron-loans-pagination-footer" class="px-4 sm:px-6 py-3 border-t border-surface-border bg-surface-canvas/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                            <div class="flex flex-wrap items-center gap-3 text-xs text-content-body">
+                                <span>
+                                    Showing
+                                    <strong class="text-content-heading">{{ $patronLoans->firstItem() ?? 0 }}</strong>
+                                    to
+                                    <strong class="text-content-heading">{{ $patronLoans->lastItem() ?? 0 }}</strong>
+                                    of
+                                    <strong class="text-content-heading">{{ $patronLoans->total() }}</strong>
+                                    entries
+                                </span>
+
+                                <div class="flex items-center gap-1">
+                                    <span class="text-content-muted">Show:</span>
+                                    @foreach ([10, 25, 50] as $size)
+                                        <button
+                                            type="button"
+                                            wire:click="$set('loanPerPage', {{ $size }})"
+                                            class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $loanPerPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                                        >
+                                            {{ $size }}
+                                        </button>
+                                    @endforeach
+                                </div>
+                            </div>
+
+                            @if ($patronLoans->lastPage() > 1)
+                                <nav aria-label="Patron History Pagination" class="flex items-center gap-1.5 overflow-x-auto self-start sm:self-auto">
+                                    <button
+                                        type="button"
+                                        wire:click="previousPage('loanPage')"
+                                        wire:loading.attr="disabled"
+                                        @if ($patronLoans->onFirstPage()) disabled @endif
+                                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $patronLoans->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                                    >
+                                        Prev
+                                    </button>
+
+                                    @for ($page = 1; $page <= $patronLoans->lastPage(); $page++)
+                                        <button
+                                            type="button"
+                                            wire:key="ploan-page-btn-{{ $page }}"
+                                            wire:click="gotoPage({{ $page }}, 'loanPage')"
+                                            wire:loading.attr="disabled"
+                                            aria-current="{{ $patronLoans->currentPage() === $page ? 'page' : 'false' }}"
+                                            class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $patronLoans->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                                        >
+                                            {{ $page }}
+                                        </button>
+                                    @endfor
+
+                                    <button
+                                        type="button"
+                                        wire:click="nextPage('loanPage')"
+                                        wire:loading.attr="disabled"
+                                        @if (! $patronLoans->hasMorePages()) disabled @endif
+                                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $patronLoans->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                                    >
+                                        Next
+                                    </button>
+                                </nav>
+                            @endif
                         </div>
-                    @endif
+                    </div>
                 </section>
             @else
                 {{-- Empty State Placeholder --}}

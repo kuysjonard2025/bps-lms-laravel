@@ -7,8 +7,10 @@ use App\Models\Circulation;
 use App\Models\Patron;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -23,9 +25,46 @@ class PatronRecords extends Component
     public string $search = '';
     public string $statusFilter = 'all'; // 'all', 'active', 'inactive'
     public ?int $selectedPatronId = null;
+    public int $patronPerPage = 10;
 
     // Transaction History Filters for Selected Patron
     public string $loanFilter = 'all'; // 'all', 'active', 'overdue', 'returned'
+    public int $loanPerPage = 10;
+
+    private function ensureAuthorized(): bool
+    {
+        if (! Auth::check()) {
+            $this->dispatch('toast', message: 'Your session has expired. Please log in again.', type: 'error');
+
+            return false;
+        }
+
+        $user = Auth::user();
+        $allowedRoles = ['admin', 'super-admin', 'librarian', 'staff'];
+
+        $hasAccess = method_exists($user, 'hasAnyRole')
+            ? $user->hasAnyRole($allowedRoles)
+            : in_array(Str::lower(trim((string) ($user->role ?? ''))), $allowedRoles, true);
+
+        if (! $hasAccess) {
+            $this->dispatch('toast', message: 'You are not authorized to manage patron account statuses.', type: 'error');
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private function normalizeLower(?string $value, int $maxLength = 100): string
+    {
+        $clean = Str::lower(trim(strip_tags((string) $value)));
+
+        if ($maxLength > 0 && mb_strlen($clean) > $maxLength) {
+            $clean = mb_substr($clean, 0, $maxLength);
+        }
+
+        return $clean;
+    }
 
     private function likeOperator(): string
     {
@@ -34,26 +73,35 @@ class PatronRecords extends Component
 
     public function updatedSearch(): void
     {
-        $this->search = trim(strip_tags($this->search));
-        if (mb_strlen($this->search) > 100) {
-            $this->search = mb_substr($this->search, 0, 100);
-        }
+        $this->search = $this->normalizeLower($this->search);
         $this->resetPage('patronPage');
+    }
+
+    public function updatedPatronPerPage(mixed $value): void
+    {
+        $allowed = [10, 25, 50];
+        $this->patronPerPage = in_array((int) $value, $allowed, true) ? (int) $value : 10;
+        $this->resetPage('patronPage');
+    }
+
+    public function updatedLoanPerPage(mixed $value): void
+    {
+        $allowed = [10, 25, 50];
+        $this->loanPerPage = in_array((int) $value, $allowed, true) ? (int) $value : 10;
+        $this->resetPage('loanPage');
     }
 
     public function updatedStatusFilter(): void
     {
-        if (! in_array($this->statusFilter, ['all', 'active', 'inactive'], true)) {
-            $this->statusFilter = 'all';
-        }
+        $status = Str::lower(trim($this->statusFilter));
+        $this->statusFilter = in_array($status, ['all', 'active', 'inactive'], true) ? $status : 'all';
         $this->resetPage('patronPage');
     }
 
     public function updatedLoanFilter(): void
     {
-        if (! in_array($this->loanFilter, ['all', 'active', 'overdue', 'returned'], true)) {
-            $this->loanFilter = 'all';
-        }
+        $filter = Str::lower(trim($this->loanFilter));
+        $this->loanFilter = in_array($filter, ['all', 'active', 'overdue', 'returned'], true) ? $filter : 'all';
         $this->resetPage('loanPage');
     }
 
@@ -73,6 +121,10 @@ class PatronRecords extends Component
 
     public function togglePatronStatus(int $id): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         try {
             $updatedStatus = null;
 
@@ -83,9 +135,10 @@ class PatronRecords extends Component
                     return;
                 }
 
-                $patron->status = $patron->status === 'active' ? 'inactive' : 'active';
+                $currentStatus = Str::lower(trim((string) $patron->status));
+                $patron->status = $currentStatus === 'active' ? 'inactive' : 'active';
                 $patron->save();
-                $updatedStatus = strtoupper((string) $patron->status);
+                $updatedStatus = Str::upper((string) $patron->status);
             });
 
             if ($updatedStatus) {
@@ -104,11 +157,12 @@ class PatronRecords extends Component
     public function render()
     {
         $likeOperator = $this->likeOperator();
-        $term = '%' . addcslashes(trim($this->search), '%_\\') . '%';
+        $cleanSearch = $this->normalizeLower($this->search);
+        $term = '%' . addcslashes($cleanSearch, '%_\\') . '%';
 
-        $patrons = new LengthAwarePaginator([], 0, 10, 1, ['pageName' => 'patronPage']);
+        $patrons = new LengthAwarePaginator([], 0, $this->patronPerPage, 1, ['pageName' => 'patronPage']);
         $selectedPatron = null;
-        $patronLoans = null;
+        $patronLoans = new LengthAwarePaginator([], 0, $this->loanPerPage, 1, ['pageName' => 'loanPage']);
 
         try {
             $patrons = Patron::query()
@@ -118,7 +172,7 @@ class PatronRecords extends Component
                     'circulations as total_loans_count',
                 ])
                 ->when($this->statusFilter !== 'all', fn (Builder $q) => $q->where('status', $this->statusFilter))
-                ->when(trim($this->search) !== '', function (Builder $q) use ($likeOperator, $term): void {
+                ->when($cleanSearch !== '', function (Builder $q) use ($likeOperator, $term): void {
                     $q->where(function (Builder $sub) use ($likeOperator, $term): void {
                         $sub->where('school_id', $likeOperator, $term)
                             ->orWhere('first_name', $likeOperator, $term)
@@ -129,7 +183,7 @@ class PatronRecords extends Component
                 })
                 ->orderBy('last_name')
                 ->orderBy('first_name')
-                ->paginate(10, ['*'], 'patronPage');
+                ->paginate($this->patronPerPage, ['*'], 'patronPage');
 
             if ($this->selectedPatronId) {
                 $selectedPatron = Patron::query()
@@ -158,7 +212,7 @@ class PatronRecords extends Component
                             $q->whereIn('status', ['returned', 'lost']);
                         })
                         ->latest('borrowed_at')
-                        ->paginate(10, ['*'], 'loanPage');
+                        ->paginate($this->loanPerPage, ['*'], 'loanPage');
                 }
             }
         } catch (Throwable $e) {

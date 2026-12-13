@@ -84,9 +84,9 @@
         {{-- Overdue Alerts Section --}}
         <section
             aria-label="Overdue alerts"
-            class="bg-surface-card rounded-2xl border border-surface-border shadow-2xs p-5 flex flex-col"
+            class="bg-surface-card rounded-2xl border border-surface-border shadow-2xs p-5 flex flex-col space-y-4"
         >
-            <div class="flex items-center justify-between gap-2 mb-4">
+            <div class="flex items-center justify-between gap-2">
                 <div>
                     <h2 class="text-base font-semibold text-content-heading flex items-center gap-2">
                         <span class="w-2 h-2 rounded-full bg-brand-secondary animate-pulse" aria-hidden="true"></span>
@@ -95,8 +95,14 @@
                     <p class="text-xs text-content-body mt-0.5">Priority unreturned loans</p>
                 </div>
                 <span class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-brand-secondary/15 text-brand-secondary whitespace-nowrap tabular-nums">
-                    {{ $overdueAlerts->count() }} Urgent
+                    {{ $overdueAlerts->total() }} Urgent
                 </span>
+            </div>
+
+            {{-- Subtle Loading Bar for Overdue Alerts --}}
+            <div wire:loading.flex wire:target="alertPerPage,previousPage,nextPage,gotoPage,search,resetFilters" class="items-center gap-2 text-xs text-brand-secondary font-medium">
+                <span class="w-2 h-2 rounded-full bg-brand-secondary animate-ping" aria-hidden="true"></span>
+                <span>Updating overdue alerts...</span>
             </div>
 
             <div class="space-y-3 overflow-y-auto max-h-[420px] pr-1">
@@ -105,7 +111,7 @@
                         $alertBorrower = trim(($alert->patron?->first_name ?? '') . ' ' . ($alert->patron?->last_name ?? ''));
                         $alertTitle = $alert->accession?->catalog?->title ? Str::title($alert->accession->catalog->title) : 'Unknown Title';
                     @endphp
-                    <article class="p-3.5 rounded-xl border border-brand-secondary/20 bg-brand-secondary/5 flex flex-col justify-between gap-2 transition-colors hover:border-brand-secondary/40 hover:bg-brand-secondary/10">
+                    <article wire:key="overdue-alert-{{ $alert->id }}" class="p-3.5 rounded-xl border border-brand-secondary/20 bg-brand-secondary/5 flex flex-col justify-between gap-2 transition-colors hover:border-brand-secondary/40 hover:bg-brand-secondary/10">
                         <div>
                             <p class="text-xs font-semibold text-content-heading">
                                 {{ $alertBorrower !== '' ? Str::title($alertBorrower) : 'Borrower' }}
@@ -115,7 +121,7 @@
                             </p>
                             @if ($alert->accession?->accession_number)
                                 <p class="text-[11px] font-mono text-content-muted mt-0.5">
-                                    #{{ strtoupper($alert->accession->accession_number) }}
+                                    #{{ Str::upper((string) $alert->accession->accession_number) }}
                                 </p>
                             @endif
                         </div>
@@ -130,6 +136,71 @@
                         <p class="text-[11px] text-content-muted mt-1">All active loans are within their scheduled return window.</p>
                     </div>
                 @endforelse
+            </div>
+
+            {{-- Always-Visible Overdue Alerts Pagination Footer --}}
+            <div wire:key="overdue-alerts-pagination-footer" class="px-3 py-2.5 border border-surface-border rounded-xl bg-surface-canvas/50 flex flex-col gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-content-body">
+                    <span>
+                        Showing
+                        <strong class="text-content-heading">{{ $overdueAlerts->firstItem() ?? 0 }}</strong>
+                        to
+                        <strong class="text-content-heading">{{ $overdueAlerts->lastItem() ?? 0 }}</strong>
+                        of
+                        <strong class="text-content-heading">{{ $overdueAlerts->total() }}</strong>
+                        entries
+                    </span>
+
+                    <div class="flex items-center gap-1">
+                        <span class="text-content-muted">Show:</span>
+                        @foreach ([5, 10, 25] as $size)
+                            <button
+                                type="button"
+                                wire:click="$set('alertPerPage', {{ $size }})"
+                                class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $alertPerPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                            >
+                                {{ $size }}
+                            </button>
+                        @endforeach
+                    </div>
+                </div>
+
+                @if ($overdueAlerts->lastPage() > 1)
+                    <nav aria-label="Overdue Alerts Pagination" class="flex items-center gap-1 overflow-x-auto pt-1 border-t border-surface-border/70">
+                        <button
+                            type="button"
+                            wire:click="previousPage('overdueAlertsPage')"
+                            wire:loading.attr="disabled"
+                            @if ($overdueAlerts->onFirstPage()) disabled @endif
+                            class="px-2 py-1 rounded-lg border border-surface-border text-[11px] font-semibold transition {{ $overdueAlerts->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                        >
+                            Prev
+                        </button>
+
+                        @for ($page = 1; $page <= $overdueAlerts->lastPage(); $page++)
+                            <button
+                                type="button"
+                                wire:key="alert-page-btn-{{ $page }}"
+                                wire:click="gotoPage({{ $page }}, 'overdueAlertsPage')"
+                                wire:loading.attr="disabled"
+                                aria-current="{{ $overdueAlerts->currentPage() === $page ? 'page' : 'false' }}"
+                                class="min-w-6 px-1.5 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer {{ $overdueAlerts->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                            >
+                                {{ $page }}
+                            </button>
+                        @endfor
+
+                        <button
+                            type="button"
+                            wire:click="nextPage('overdueAlertsPage')"
+                            wire:loading.attr="disabled"
+                            @if (! $overdueAlerts->hasMorePages()) disabled @endif
+                            class="px-2 py-1 rounded-lg border border-surface-border text-[11px] font-semibold transition {{ ! $overdueAlerts->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                        >
+                            Next
+                        </button>
+                    </nav>
+                @endif
             </div>
         </section>
 
@@ -154,7 +225,7 @@
                     </div>
 
                     {{-- Status Filter Pills --}}
-                    <div role="group" aria-label="Filter transactions by status" class="inline-flex items-center rounded-xl bg-surface-canvas p-1 border border-surface-border/80 self-start sm:self-auto shrink-0">
+                    <div role="group" aria-label="Filter transactions by status" class="inline-flex items-center flex-wrap rounded-xl bg-surface-canvas p-1 border border-surface-border/80 self-start sm:self-auto shrink-0">
                         <template x-for="opt in statusOptions" :key="opt.value">
                             <button
                                 type="button"
@@ -176,6 +247,7 @@
                         id="dashboard-transaction-search"
                         type="text"
                         wire:model.live.debounce.300ms="search"
+                        wire:keydown.escape="$set('search', '')"
                         placeholder="Search accession #, title, author, borrower name, or ID..."
                         class="w-full pl-9 pr-9 py-2 text-xs rounded-xl bg-surface-canvas text-content-heading placeholder:text-content-muted border border-surface-border focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition"
                     />
@@ -196,7 +268,7 @@
             </div>
 
             {{-- Subtle Loading Bar --}}
-            <div wire:loading.flex wire:target="search,statusFilter,resetFilters,previousPage,nextPage,gotoPage" class="items-center gap-2 text-xs text-brand-primary font-medium">
+            <div wire:loading.flex wire:target="search,statusFilter,perPage,resetFilters,previousPage,nextPage,gotoPage" class="items-center gap-2 text-xs text-brand-primary font-medium">
                 <span class="w-2 h-2 rounded-full bg-brand-primary animate-ping" aria-hidden="true"></span>
                 <span>Updating transactions...</span>
             </div>
@@ -220,7 +292,7 @@
                     <tbody class="divide-y divide-surface-border/70">
                         @forelse ($recentTransactions as $transaction)
                             @php
-                                $patronTypeName = strtolower((string) ($transaction->patron?->patronType?->name ?? ''));
+                                $patronTypeName = Str::lower(trim((string) ($transaction->patron?->patronType?->name ?? '')));
                                 $displayTitle = $transaction->accession?->catalog?->title
                                     ? Str::title($transaction->accession->catalog->title)
                                     : 'Unknown Title';
@@ -233,9 +305,9 @@
                                     ? Str::title($transaction->patron->patronType->name)
                                     : 'N/A';
                             @endphp
-                            <tr class="hover:bg-surface-canvas/70 transition-colors">
+                            <tr wire:key="dashboard-tx-{{ $transaction->id }}" class="hover:bg-surface-canvas/70 transition-colors">
                                 <td class="p-3 pl-4 uppercase whitespace-nowrap font-mono font-medium text-content-heading">
-                                    {{ $transaction->accession?->accession_number ?? 'N/A' }}
+                                    {{ $transaction->accession?->accession_number ? Str::upper((string) $transaction->accession->accession_number) : 'N/A' }}
                                 </td>
                                 <td class="p-3 text-content-heading max-w-52 truncate font-medium" title="{{ $displayTitle }}">
                                     {{ $displayTitle }}
@@ -244,7 +316,7 @@
                                     {{ $displayAuthor }}
                                 </td>
                                 <td class="p-3 whitespace-nowrap font-mono text-content-muted">
-                                    {{ $transaction->patron?->school_id ?? 'N/A' }}
+                                    {{ $transaction->patron?->school_id ? Str::upper((string) $transaction->patron->school_id) : 'N/A' }}
                                 </td>
                                 <td class="p-3 font-medium text-content-heading whitespace-nowrap">
                                     {{ $displayBorrower }}
@@ -301,9 +373,69 @@
                 </table>
             </div>
 
-            {{-- Pagination Rendering --}}
-            <div class="pt-2">
-                {{ $recentTransactions->links() }}
+            {{-- Always-Visible Pagination Footer --}}
+            <div wire:key="dashboard-transactions-pagination-footer" class="px-3 sm:px-4 py-3 border border-surface-border rounded-xl bg-surface-canvas/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-3 text-xs text-content-body">
+                    <span>
+                        Showing
+                        <strong class="text-content-heading">{{ $recentTransactions->firstItem() ?? 0 }}</strong>
+                        to
+                        <strong class="text-content-heading">{{ $recentTransactions->lastItem() ?? 0 }}</strong>
+                        of
+                        <strong class="text-content-heading">{{ $recentTransactions->total() }}</strong>
+                        entries
+                    </span>
+
+                    <div class="flex items-center gap-1">
+                        <span class="text-content-muted">Show:</span>
+                        @foreach ([10, 25, 50] as $size)
+                            <button
+                                type="button"
+                                wire:click="$set('perPage', {{ $size }})"
+                                class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                            >
+                                {{ $size }}
+                            </button>
+                        @endforeach
+                    </div>
+                </div>
+
+                @if ($recentTransactions->lastPage() > 1)
+                    <nav aria-label="Dashboard Transactions Pagination" class="flex items-center gap-1.5 overflow-x-auto self-start sm:self-auto">
+                        <button
+                            type="button"
+                            wire:click="previousPage('dashboardTransactionsPage')"
+                            wire:loading.attr="disabled"
+                            @if ($recentTransactions->onFirstPage()) disabled @endif
+                            class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $recentTransactions->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                        >
+                            Prev
+                        </button>
+
+                        @for ($page = 1; $page <= $recentTransactions->lastPage(); $page++)
+                            <button
+                                type="button"
+                                wire:key="dtx-page-btn-{{ $page }}"
+                                wire:click="gotoPage({{ $page }}, 'dashboardTransactionsPage')"
+                                wire:loading.attr="disabled"
+                                aria-current="{{ $recentTransactions->currentPage() === $page ? 'page' : 'false' }}"
+                                class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $recentTransactions->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                            >
+                                {{ $page }}
+                            </button>
+                        @endfor
+
+                        <button
+                            type="button"
+                            wire:click="nextPage('dashboardTransactionsPage')"
+                            wire:loading.attr="disabled"
+                            @if (! $recentTransactions->hasMorePages()) disabled @endif
+                            class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $recentTransactions->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                        >
+                            Next
+                        </button>
+                    </nav>
+                @endif
             </div>
         </section>
 

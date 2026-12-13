@@ -1,4 +1,4 @@
-<?php // resources/views/livewire/circulations.blade.php ?>
+{{-- resources/views/livewire/circulations.blade.php --}}
 @php
     use Illuminate\Support\Str;
 @endphp
@@ -85,8 +85,8 @@
                 @if ($selectedPatron)
                     @php
                         $middleInitial = $selectedPatron->middle_name ? mb_substr(trim($selectedPatron->middle_name), 0, 1) . '.' : '';
-                        $patronName = Str::title(trim("{$selectedPatron->first_name} {$middleInitial} {$selectedPatron->last_name}")) . ($selectedPatron->suffix ? ' ' . strtoupper(trim($selectedPatron->suffix)) : '');
-                        $isStudentSelected = strtolower(trim($selectedPatron->patronType?->name ?? '')) === 'student';
+                        $patronName = Str::title(trim("{$selectedPatron->first_name} {$middleInitial} {$selectedPatron->last_name}")) . ($selectedPatron->suffix ? ' ' . Str::upper(trim($selectedPatron->suffix)) : '');
+                        $isStudentSelected = Str::lower(trim((string) ($selectedPatron->patronType?->name ?? ''))) === 'student';
                     @endphp
                     <div class="space-y-3 rounded-xl border border-surface-border bg-surface-canvas/70 p-4">
                         <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -112,7 +112,7 @@
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 border-t border-surface-border pt-3 text-xs">
                             <div>
                                 <span class="text-content-muted">{{ $isStudentSelected ? 'Student #:' : 'Employee #:' }}</span>
-                                <span class="font-mono font-semibold text-content-heading ml-1">{{ $selectedPatron->school_id }}</span>
+                                <span class="font-mono font-semibold text-content-heading ml-1">{{ Str::upper((string) $selectedPatron->school_id) }}</span>
                             </div>
                             <div>
                                 <span class="text-content-muted">Type:</span>
@@ -167,11 +167,11 @@
 
                 @if ($selectedAccession)
                     @php
-                        $isAvailable = strtolower($selectedAccession->status ?? '') === 'available';
+                        $isAvailable = Str::lower((string) ($selectedAccession->status ?? '')) === 'available';
                     @endphp
                     <div class="space-y-2.5 rounded-xl border border-surface-border bg-surface-canvas/70 p-4 text-xs">
                         @if ($selectedAccession->catalog?->isbn_issn)
-                            <div class="font-mono text-[11px] text-content-muted">{{ $selectedAccession->catalog->isbn_issn }}</div>
+                            <div class="font-mono text-[11px] text-content-muted">{{ Str::upper((string) $selectedAccession->catalog->isbn_issn) }}</div>
                         @endif
                         <div class="flex items-start justify-between gap-2">
                             <span class="text-sm font-bold text-content-heading">{{ $selectedAccession->catalog?->title ? Str::title($selectedAccession->catalog->title) : 'N/A' }}</span>
@@ -181,7 +181,7 @@
                         </div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-content-body">
                             <div><span class="text-content-muted">Asset Type:</span> <span class="font-medium text-content-heading">{{ $selectedAccession->catalog?->assetType?->name ? Str::title($selectedAccession->catalog->assetType->name) : 'N/A' }}</span></div>
-                            <div><span class="text-content-muted">Call Number:</span> <span class="font-mono font-semibold text-brand-primary">{{ Str::upper($selectedAccession->catalog?->call_number) ?: 'N/A' }}</span></div>
+                            <div><span class="text-content-muted">Call Number:</span> <span class="font-mono font-semibold text-brand-primary">{{ $selectedAccession->catalog?->call_number ? Str::upper($selectedAccession->catalog->call_number) : 'N/A' }}</span></div>
                             <div><span class="text-content-muted">Author:</span> <span class="font-medium text-content-heading">{{ $selectedAccession->catalog?->author?->name ? Str::title($selectedAccession->catalog->author->name) : 'N/A' }}</span></div>
                             <div><span class="text-content-muted">Publisher:</span> <span class="font-medium text-content-heading">{{ $selectedAccession->catalog?->publisher?->name ? Str::title($selectedAccession->catalog->publisher->name) : 'N/A' }}</span></div>
                             <div><span class="text-content-muted">Copyright Year:</span> <span class="font-mono text-content-heading">{{ $selectedAccession->catalog?->publication_year ?? 'N/A' }}</span></div>
@@ -199,7 +199,7 @@
                     wire:click="processCheckout"
                     wire:target="processCheckout"
                     wire:loading.attr="disabled"
-                    @disabled(! $selectedPatron || ! $selectedAccession || strtolower($selectedAccession->status ?? '') !== 'available' || ! $isTimedIn)
+                    @disabled(! $selectedPatron || ! $selectedAccession || Str::lower((string) ($selectedAccession->status ?? '')) !== 'available' || ! $isTimedIn)
                     class="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-primary py-2.5 px-4 text-xs font-semibold text-white shadow-2xs transition hover:bg-brand-primary-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/20 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
                 >
                     <span wire:loading wire:target="processCheckout" class="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full"></span>
@@ -244,20 +244,20 @@
                     $itemPrice = is_numeric($inspectedUnitPrice ?? null) ? (float) $inspectedUnitPrice : 0.00;
                     $safeAssessmentFee = is_numeric($assessmentFeeAmount ?? null) ? (float) $assessmentFeeAmount : 0.00;
                     $safeOverdueFine = is_numeric($overdueFineAmount ?? null) ? (float) $overdueFineAmount : 0.00;
-                    $includesUnitCost = in_array($returnCondition, ['severe damaged', 'lost'], true);
-                    $conditionFeeTotal = $returnCondition === 'good'
+                    $includesUnitCost = in_array(Str::lower((string) $returnCondition), ['severe damaged', 'lost'], true);
+                    $conditionFeeTotal = Str::lower((string) $returnCondition) === 'good'
                         ? 0.00
                         : round($safeAssessmentFee + ($includesUnitCost ? $itemPrice : 0.00), 2);
                     $totalFineCalculated = round($safeOverdueFine + $conditionFeeTotal, 2);
-                    $minFeeAllowed = $returnCondition === 'minor damaged' ? 5.00 : 50.00;
+                    $minFeeAllowed = Str::lower((string) $returnCondition) === 'minor damaged' ? 5.00 : 50.00;
                     $suggestedMinor = $this->suggestedMinorDamagedFee ?? 0.00;
                     $overdueDays = $inspectedLoan->due_at?->isPast() ? (int) $inspectedLoan->due_at->diffInDays(now()) : 0;
                     $effectiveOverdueDays = min($overdueDays, $policyLostAfterDays ?? 0);
                     $inspectedMiddleInitial = $inspectedLoan->patron?->middle_name ? mb_substr(trim($inspectedLoan->patron->middle_name), 0, 1) . '.' : '';
                     $inspectedPatronName = $inspectedLoan->patron
-                        ? Str::title(trim("{$inspectedLoan->patron->first_name} {$inspectedMiddleInitial} {$inspectedLoan->patron->last_name}")) . ($inspectedLoan->patron->suffix ? ' ' . strtoupper(trim($inspectedLoan->patron->suffix)) : '')
+                        ? Str::title(trim("{$inspectedLoan->patron->first_name} {$inspectedMiddleInitial} {$inspectedLoan->patron->last_name}")) . ($inspectedLoan->patron->suffix ? ' ' . Str::upper(trim($inspectedLoan->patron->suffix)) : '')
                         : 'N/A';
-                    $isInspectedStudent = strtolower(trim($inspectedLoan->patron?->patronType?->name ?? '')) === 'student';
+                    $isInspectedStudent = Str::lower(trim((string) ($inspectedLoan->patron?->patronType?->name ?? ''))) === 'student';
                     $assetTypeName = $inspectedLoan->accession?->catalog?->assetType?->name
                         ? Str::title($inspectedLoan->accession->catalog->assetType->name)
                         : 'Item';
@@ -267,7 +267,7 @@
                         <div>
                             <h2 class="text-base font-bold text-content-heading">Return Inspection</h2>
                             <p class="text-xs text-content-muted mt-0.5">
-                                Accession: <span class="font-mono font-semibold text-brand-primary">{{ $inspectedLoan->accession?->accession_number ?: 'N/A' }}</span>
+                                Accession: <span class="font-mono font-semibold text-brand-primary">{{ $inspectedLoan->accession?->accession_number ? Str::upper((string) $inspectedLoan->accession->accession_number) : 'N/A' }}</span>
                             </p>
                         </div>
                         <button
@@ -357,7 +357,7 @@
                                     <span class="font-mono font-semibold text-content-heading">₱{{ number_format($safeOverdueFine, 2) }}</span>
                                 </div>
 
-                                @if ($returnCondition !== 'good')
+                                @if (Str::lower((string) $returnCondition) !== 'good')
                                     <div class="flex justify-between">
                                         <span class="text-content-muted">Assessment Fee:</span>
                                         <span class="font-mono font-semibold text-content-heading">₱{{ number_format($safeAssessmentFee, 2) }}</span>
@@ -433,7 +433,7 @@
                                 </div>
                             </div>
 
-                            @if ($returnCondition !== 'good')
+                            @if (Str::lower((string) $returnCondition) !== 'good')
                                 <div class="space-y-1">
                                     <label for="return-assessment-fee" class="block font-semibold text-content-heading">
                                         Assessment Fee (₱) <span class="text-brand-secondary">*</span>
@@ -629,6 +629,10 @@
             </section>
 
             <div class="rounded-2xl border border-surface-border bg-surface-card shadow-2xs overflow-hidden">
+                <div wire:loading.flex wire:target="search,filterStatus,filterCondition,perPage,previousPage,nextPage,gotoPage" class="items-center justify-center gap-2 py-2.5 text-xs font-medium text-brand-primary bg-brand-tint-light border-b border-surface-border">
+                    <span>Updating circulation records...</span>
+                </div>
+
                 <div class="overflow-x-auto">
                     <table class="min-w-full text-left border-collapse text-xs text-content-body">
                         <thead>
@@ -655,9 +659,9 @@
                         <tbody class="divide-y divide-surface-border/70 bg-surface-card">
                             @forelse ($activeLoans as $loan)
                                 @php
-                                    $isStudent = strtolower(trim($loan->patron?->patronType?->name ?? '')) === 'student';
-                                    $statusLower = strtolower((string) ($loan->status ?? ''));
-                                    $conditionLower = strtolower((string) ($loan->condition ?? 'good'));
+                                    $isStudent = Str::lower(trim((string) ($loan->patron?->patronType?->name ?? ''))) === 'student';
+                                    $statusLower = Str::lower((string) ($loan->status ?? ''));
+                                    $conditionLower = Str::lower((string) ($loan->condition ?? 'good'));
                                     $displayStatus = match ($statusLower) {
                                         'borrowed' => ($isStudent && $loan->due_at?->isPast()) ? 'Overdue' : 'On-Loan',
                                         'lost'     => 'Returned',
@@ -665,7 +669,7 @@
                                     };
                                     $rowMiddleInitial = $loan->patron?->middle_name ? mb_substr(trim($loan->patron->middle_name), 0, 1) . '.' : '';
                                     $rowPatronName = $loan->patron
-                                        ? Str::title(trim("{$loan->patron->first_name} {$rowMiddleInitial} {$loan->patron->last_name}")) . ($loan->patron->suffix ? ' ' . strtoupper(trim($loan->patron->suffix)) : '')
+                                        ? Str::title(trim("{$loan->patron->first_name} {$rowMiddleInitial} {$loan->patron->last_name}")) . ($loan->patron->suffix ? ' ' . Str::upper(trim($loan->patron->suffix)) : '')
                                         : 'Deleted Patron';
                                     $processorMiddleInitial = $loan->user?->middle_name ? mb_substr(trim($loan->user->middle_name), 0, 1) . '.' : '';
                                     $processorName = $loan->user
@@ -674,13 +678,13 @@
                                 @endphp
                                 <tr wire:key="circulation-row-{{ $loan->id }}" class="hover:bg-surface-canvas/70 transition-colors">
                                     <td class="px-4 py-3 font-mono font-semibold text-brand-primary whitespace-nowrap">
-                                        {{ $loan->accession?->accession_number ?: 'N/A' }}
+                                        {{ $loan->accession?->accession_number ? Str::upper((string) $loan->accession->accession_number) : 'N/A' }}
                                     </td>
                                     <td class="px-4 py-3 font-semibold text-content-heading whitespace-nowrap">
                                         {{ $loan->accession?->catalog?->title ? Str::title($loan->accession->catalog->title) : 'N/A' }}
                                     </td>
                                     <td class="px-4 py-3 font-mono whitespace-nowrap">
-                                        {{ $loan->patron?->school_id ?: 'N/A' }}
+                                        {{ $loan->patron?->school_id ? Str::upper((string) $loan->patron->school_id) : 'N/A' }}
                                     </td>
                                     <td class="px-4 py-3 font-medium text-content-heading whitespace-nowrap">
                                         {{ $rowPatronName }}
@@ -695,13 +699,13 @@
                                         {{ $isStudent ? ($loan->due_at ? $loan->due_at->format('M d, Y') : '-') : '-' }}
                                     </td>
                                     <td class="px-4 py-3 whitespace-nowrap">
-                                        <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider {{ match(strtolower($displayStatus)) {
+                                        <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider {{ match(Str::lower($displayStatus)) {
                                             'on-loan' => 'bg-brand-tint text-brand-primary',
                                             'returned' => 'bg-brand-tint-light text-brand-primary',
                                             'overdue' => 'bg-brand-secondary/15 text-brand-secondary',
                                             default => 'bg-surface-canvas text-content-heading border border-surface-border'
                                         } }}">
-                                            {{ strtoupper($displayStatus) }}
+                                            {{ Str::upper($displayStatus) }}
                                         </span>
                                     </td>
                                     @if ($filterStatus === 'returned' || $filterStatus === 'all')
@@ -709,7 +713,7 @@
                                             {{ $loan->returned_at ? $loan->returned_at->format('M d, Y') : '-' }}
                                         </td>
                                         <td class="px-4 py-3 font-mono text-[11px] whitespace-nowrap">
-                                            {{ $loan->receipt_number ?: '-' }}
+                                            {{ $loan->receipt_number ? Str::upper((string) $loan->receipt_number) : '-' }}
                                         </td>
                                         <td class="px-4 py-3 text-[11px] font-medium whitespace-nowrap">
                                             @if ((float) $loan->fine_amount > 0)
@@ -733,7 +737,7 @@
                                             'severe damaged', 'lost' => 'bg-brand-secondary/15 text-brand-secondary',
                                             default => 'bg-surface-canvas text-content-heading border border-surface-border'
                                         } }}">
-                                            {{ strtoupper((string) ($loan->condition ?? 'GOOD')) }}
+                                            {{ Str::upper((string) ($loan->condition ?? 'GOOD')) }}
                                         </span>
                                     </td>
                                     <td class="px-4 py-3 text-content-body whitespace-nowrap">
@@ -772,13 +776,72 @@
                         </tbody>
                     </table>
                 </div>
-            </div>
 
-            @if (method_exists($activeLoans, 'links'))
-                <div class="pt-1">
-                    {{ $activeLoans->links() }}
+                {{-- Always-Visible Pagination Footer --}}
+                <div wire:key="circulations-pagination-footer" class="px-4 sm:px-6 py-3 border-t border-surface-border bg-surface-canvas/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-3 text-xs text-content-body">
+                        <span>
+                            Showing
+                            <strong class="text-content-heading">{{ $activeLoans->firstItem() ?? 0 }}</strong>
+                            to
+                            <strong class="text-content-heading">{{ $activeLoans->lastItem() ?? 0 }}</strong>
+                            of
+                            <strong class="text-content-heading">{{ $activeLoans->total() }}</strong>
+                            entries
+                        </span>
+
+                        <div class="flex items-center gap-1">
+                            <span class="text-content-muted">Show:</span>
+                            @foreach ([10, 25, 50] as $size)
+                                <button
+                                    type="button"
+                                    wire:click="$set('perPage', {{ $size }})"
+                                    class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                                >
+                                    {{ $size }}
+                                </button>
+                            @endforeach
+                        </div>
+                    </div>
+
+                    @if ($activeLoans->lastPage() > 1)
+                        <nav aria-label="Pagination Navigation" class="flex items-center gap-1.5 overflow-x-auto self-start sm:self-auto">
+                            <button
+                                type="button"
+                                wire:click="previousPage('circulationsPage')"
+                                wire:loading.attr="disabled"
+                                @if ($activeLoans->onFirstPage()) disabled @endif
+                                class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $activeLoans->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                            >
+                                Prev
+                            </button>
+
+                            @for ($page = 1; $page <= $activeLoans->lastPage(); $page++)
+                                <button
+                                    type="button"
+                                    wire:key="circ-page-btn-{{ $page }}"
+                                    wire:click="gotoPage({{ $page }}, 'circulationsPage')"
+                                    wire:loading.attr="disabled"
+                                    aria-current="{{ $activeLoans->currentPage() === $page ? 'page' : 'false' }}"
+                                    class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $activeLoans->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                                >
+                                    {{ $page }}
+                                </button>
+                            @endfor
+
+                            <button
+                                type="button"
+                                wire:click="nextPage('circulationsPage')"
+                                wire:loading.attr="disabled"
+                                @if (! $activeLoans->hasMorePages()) disabled @endif
+                                class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $activeLoans->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                            >
+                                Next
+                            </button>
+                        </nav>
+                    @endif
                 </div>
-            @endif
+            </div>
         </div>
     @endif
 

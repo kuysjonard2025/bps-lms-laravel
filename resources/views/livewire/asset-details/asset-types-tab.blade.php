@@ -40,56 +40,116 @@
         </button>
     </div>
 
-    {{-- Data Table Container --}}
-    <div class="overflow-x-auto border border-surface-border rounded-xl shadow-2xs bg-surface-card">
-        <table class="min-w-full divide-y divide-surface-border/70 text-left text-xs text-content-body">
-            <thead class="bg-surface-canvas text-content-muted uppercase tracking-wider text-[11px]">
-                <tr>
-                    <th scope="col" class="px-4 py-3 font-semibold">Asset Type Name</th>
-                    <th scope="col" class="px-4 py-3 text-right font-semibold">Actions</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-surface-border/70">
-                @forelse($assetTypes as $assetType)
-                    <tr wire:key="asset-type-row-{{ $assetType->id }}" class="hover:bg-surface-canvas/70 transition-colors">
-                        <td class="px-4 py-3 font-semibold text-content-heading whitespace-nowrap">
-                            {{ Str::title($assetType->name) }}
-                        </td>
-                        <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
-                            <button
-                                wire:click="openEditModal({{ $assetType->id }})"
-                                type="button"
-                                class="text-brand-primary hover:bg-brand-tint-light font-semibold px-2.5 py-1.5 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
-                            >
-                                Edit
-                            </button>
-                            <button
-                                wire:click="confirmDelete({{ $assetType->id }})"
-                                type="button"
-                                class="text-brand-secondary hover:bg-brand-secondary/10 font-semibold px-2.5 py-1.5 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-secondary"
-                            >
-                                Delete
-                            </button>
-                        </td>
-                    </tr>
-                @empty
+    {{-- Data Table & Always-Visible Pagination Footer --}}
+    <div class="border border-surface-border rounded-2xl shadow-2xs bg-surface-card overflow-hidden">
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-surface-border/70 text-left text-xs text-content-body">
+                <thead class="bg-surface-canvas text-content-muted uppercase tracking-wider text-[11px]">
                     <tr>
-                        <td colspan="2" class="px-4 py-10 text-center">
-                            <p class="text-xs font-semibold text-content-heading">No asset types found</p>
-                            <p class="text-[11px] text-content-muted mt-1">No asset types found matching your criteria.</p>
-                        </td>
+                        <th scope="col" class="px-4 py-3 font-semibold">Asset Type Name</th>
+                        <th scope="col" class="px-4 py-3 text-right font-semibold">Actions</th>
                     </tr>
-                @endforelse
-            </tbody>
-        </table>
-    </div>
-
-    {{-- Pagination Links --}}
-    @if(method_exists($assetTypes, 'links'))
-        <div class="pt-2">
-            {{ $assetTypes->links() }}
+                </thead>
+                <tbody class="divide-y divide-surface-border/70">
+                    @forelse($assetTypes as $assetType)
+                        <tr wire:key="asset-type-row-{{ $assetType->id }}" class="hover:bg-surface-canvas/70 transition-colors">
+                            <td class="px-4 py-3 font-semibold text-content-heading whitespace-nowrap">
+                                {{ Str::title($assetType->name) }}
+                            </td>
+                            <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                                <button
+                                    wire:click="openEditModal({{ $assetType->id }})"
+                                    type="button"
+                                    class="text-brand-primary hover:bg-brand-tint-light font-semibold px-2.5 py-1.5 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
+                                >
+                                    Edit
+                                </button>
+                                <button
+                                    wire:click="confirmDelete({{ $assetType->id }})"
+                                    type="button"
+                                    class="text-brand-secondary hover:bg-brand-secondary/10 font-semibold px-2.5 py-1.5 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-secondary"
+                                >
+                                    Delete
+                                </button>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="2" class="px-4 py-10 text-center">
+                                <p class="text-xs font-semibold text-content-heading">No asset types found</p>
+                                <p class="text-[11px] text-content-muted mt-1">No asset types found matching your criteria.</p>
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
         </div>
-    @endif
+
+        {{-- Always-Visible Pagination Footer --}}
+        <div wire:key="asset-types-pagination-footer" class="px-4 py-3 border-t border-surface-border bg-surface-canvas/50 rounded-b-2xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3 text-xs text-content-body">
+                <span>
+                    Showing
+                    <strong class="text-content-heading">{{ $assetTypes->firstItem() ?? 0 }}</strong>
+                    to
+                    <strong class="text-content-heading">{{ $assetTypes->lastItem() ?? 0 }}</strong>
+                    of
+                    <strong class="text-content-heading">{{ $assetTypes->total() }}</strong>
+                    entries
+                </span>
+
+                <div class="flex items-center gap-1">
+                    <span class="text-content-muted">Show:</span>
+                    @foreach ([10, 25, 50] as $size)
+                        <button
+                            type="button"
+                            wire:click="$set('perPage', {{ $size }})"
+                            class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $size }}
+                        </button>
+                    @endforeach
+                </div>
+            </div>
+
+            @if ($assetTypes->lastPage() > 1)
+                <nav aria-label="Pagination Navigation" class="flex items-center gap-1.5 overflow-x-auto self-start sm:self-auto">
+                    <button
+                        type="button"
+                        wire:click="previousPage"
+                        wire:loading.attr="disabled"
+                        @if ($assetTypes->onFirstPage()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $assetTypes->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Prev
+                    </button>
+
+                    @for ($page = 1; $page <= $assetTypes->lastPage(); $page++)
+                        <button
+                            type="button"
+                            wire:key="type-page-btn-{{ $page }}"
+                            wire:click="gotoPage({{ $page }})"
+                            wire:loading.attr="disabled"
+                            aria-current="{{ $assetTypes->currentPage() === $page ? 'page' : 'false' }}"
+                            class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $assetTypes->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $page }}
+                        </button>
+                    @endfor
+
+                    <button
+                        type="button"
+                        wire:click="nextPage"
+                        wire:loading.attr="disabled"
+                        @if (! $assetTypes->hasMorePages()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $assetTypes->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Next
+                    </button>
+                </nav>
+            @endif
+        </div>
+    </div>
 
     {{-- Add/Edit Modal --}}
     @if ($showModal)

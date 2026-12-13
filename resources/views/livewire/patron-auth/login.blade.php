@@ -1,3 +1,4 @@
+{{-- resources/views/livewire/patron-auth/login.blade.php --}}
 <div class="min-h-screen flex flex-col items-center justify-center bg-surface-canvas p-4">
     <div class="w-full max-w-md space-y-6">
 
@@ -30,7 +31,7 @@
                         <input
                             type="text"
                             id="borrowerNumber"
-                            wire:model.trim="borrowerNumber"
+                            wire:model.live.debounce.150ms="borrowerNumber"
                             placeholder="e.g. 2024-0001 or Scan RFID card"
                             autocomplete="username"
                             @class([
@@ -61,16 +62,29 @@
                     @enderror
                 </div>
 
-                <button
-                    type="submit"
-                    wire:loading.attr="disabled"
-                    wire:target="login"
-                    class="w-full py-3 bg-brand-primary hover:bg-brand-primary-hover text-white rounded-xl font-semibold transition text-xs sm:text-sm shadow-2xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/20"
-                >
-                    <span wire:loading wire:target="login" class="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full"></span>
-                    <span wire:loading.remove wire:target="login">Login to Portal</span>
-                    <span wire:loading wire:target="login">Authenticating...</span>
-                </button>
+                <div class="space-y-2.5 pt-1">
+                    <button
+                        type="submit"
+                        wire:loading.attr="disabled"
+                        wire:target="login"
+                        class="w-full py-3 bg-brand-primary hover:bg-brand-primary-hover text-white rounded-xl font-semibold transition text-xs sm:text-sm shadow-2xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/20"
+                    >
+                        <span wire:loading wire:target="login" class="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full"></span>
+                        <span wire:loading.remove wire:target="login">Login to Portal</span>
+                        <span wire:loading wire:target="login">Authenticating...</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        wire:click="goToPatronPortal"
+                        wire:loading.attr="disabled"
+                        wire:target="goToPatronPortal"
+                        class="w-full py-2.5 bg-brand-tint-light hover:bg-brand-tint text-brand-primary border border-brand-primary/25 rounded-xl font-semibold transition text-xs sm:text-sm cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/15"
+                    >
+                        <x-heroicon-o-book-open class="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>Go to Patron Portal</span>
+                    </button>
+                </div>
             </form>
         </section>
 

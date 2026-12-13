@@ -23,7 +23,7 @@
         <h2 class="text-xl sm:text-2xl font-extrabold text-content-heading tracking-tight mb-1">Patron Logs Kiosk</h2>
         <p class="text-xs text-content-body mb-6">Sign in with a Librarian or Assistant account and enter the Kiosk PIN.</p>
 
-        <form wire:submit="authenticate" class="space-y-4 text-left">
+        <form wire:submit="authenticate" class="space-y-4 text-left" novalidate>
             <div>
                 <label for="kiosk-login-username" class="block text-xs font-semibold text-content-heading mb-1">
                     Username Or Email <span class="text-brand-secondary">*</span>
@@ -31,7 +31,8 @@
                 <input
                     id="kiosk-login-username"
                     type="text"
-                    wire:model="login"
+                    wire:model.live.debounce.150ms="login"
+                    wire:keydown.escape="$set('login', '')"
                     placeholder="Enter username or email..."
                     autocomplete="username"
                     class="w-full px-4 py-2.5 bg-surface-canvas border border-surface-border rounded-xl text-xs sm:text-sm text-content-heading placeholder:text-content-muted focus:bg-surface-card focus:outline-none focus:ring-4 focus:ring-brand-primary/15 focus:border-brand-primary transition"
@@ -79,8 +80,9 @@
                         id="kiosk-login-pin"
                         :type="showPin ? 'text' : 'password'"
                         wire:model="pin"
+                        wire:keydown.escape="$set('pin', '')"
                         placeholder="Enter kiosk PIN..."
-                        inputmode="numeric"
+                        autocomplete="current-password"
                         class="w-full px-10 py-3 bg-surface-canvas border border-surface-border rounded-xl text-center text-base sm:text-lg font-mono tracking-widest text-content-heading placeholder:text-content-muted focus:bg-surface-card focus:outline-none focus:ring-4 focus:ring-brand-primary/15 focus:border-brand-primary transition"
                     >
                     <button

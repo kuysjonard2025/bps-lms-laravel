@@ -1,9 +1,11 @@
-<?php
+<?php // app/Livewire/ActiveSessions.php
 
 namespace App\Livewire;
 
+use App\Livewire\Helpers\SanitizesInputs;
 use App\Models\ActivityLog;
 use Illuminate\Contracts\View\View;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -13,42 +15,83 @@ use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\WithPagination;
 use Throwable;
 
 class ActiveSessions extends Component
 {
+    use WithPagination, SanitizesInputs;
+
     public bool $showLogoutOthersModal = false;
 
     public string $currentPassword = '';
 
     public string $search = '';
 
-    public function updatedSearch(): void
+    public int $perPage = 10;
+
+    private function ensureAuthorized(): bool
     {
-        // Reactive re-render updates filtered sessions
+        if (! Auth::check()) {
+            $this->dispatch('toast', message: 'Your session has expired. Please log in again.', type: 'error');
+
+            return false;
+        }
+
+        $user = Auth::user();
+        $allowedRoles = ['admin', 'super-admin', 'super_admin', 'librarian', 'staff', 'assistant'];
+
+        $hasAccess = method_exists($user, 'hasAnyRole')
+            ? $user->hasAnyRole($allowedRoles)
+            : in_array(Str::lower(trim((string) ($user->role ?? ''))), $allowedRoles, true);
+
+        if (! $hasAccess) {
+            $this->dispatch('toast', message: 'You are not authorized to manage active sessions.', type: 'error');
+
+            return false;
+        }
+
+        return true;
     }
 
-    /**
-     * @return array<int, array{
-     *     id: string,
-     *     user_id: int,
-     *     user_name: string,
-     *     user_email: string,
-     *     user_username: string,
-     *     user_role: string,
-     *     browser: string,
-     *     os: string,
-     *     ip_address: string,
-     *     last_activity_human: string,
-     *     is_current: bool,
-     *     is_own_user: bool
-     * }>
-     */
-    public function getSessionsProperty(): array
+    private function normalizeLower(?string $value, int $maxLength = 100): string
     {
+        $clean = Str::lower(trim(strip_tags((string) $value)));
+
+        if ($maxLength > 0 && mb_strlen($clean) > $maxLength) {
+            $clean = mb_substr($clean, 0, $maxLength);
+        }
+
+        return $clean;
+    }
+
+    private function likeOperator(): string
+    {
+        return DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+    }
+
+    public function updatedSearch(): void
+    {
+        $this->search = $this->normalizeLower($this->search);
+        $this->resetPage('activeSessionsPage');
+    }
+
+    public function updatedPerPage(mixed $value): void
+    {
+        $allowed = [10, 25, 50];
+        $this->perPage = in_array((int) $value, $allowed, true) ? (int) $value : 10;
+        $this->resetPage('activeSessionsPage');
+    }
+
+    public function getPaginatedSessionsProperty(): LengthAwarePaginator
+    {
+        $paginator = new LengthAwarePaginator([], 0, $this->perPage, 1, [
+            'pageName' => 'activeSessionsPage',
+        ]);
+
         $authUser = Auth::user();
-        if (! $authUser) {
-            return [];
+        if (! $authUser || ! $this->ensureAuthorized()) {
+            return $paginator;
         }
 
         try {
@@ -57,9 +100,9 @@ class ActiveSessions extends Component
             $cutoffTimestamp = Carbon::now()->subMinutes($lifetimeMinutes)->timestamp;
             $canViewAllUsers = $this->canManageAllSessions($authUser);
 
-            $driver = DB::connection()->getDriverName();
-            $operator = $driver === 'pgsql' ? 'ilike' : 'like';
-            $term = '%' . mb_strtolower(trim($this->search)) . '%';
+            $operator = $this->likeOperator();
+            $cleanSearch = $this->normalizeLower($this->search);
+            $term = '%' . addcslashes($cleanSearch, '%_\\') . '%';
 
             $query = DB::table('sessions')
                 ->join('users', 'sessions.user_id', '=', 'users.id')
@@ -84,8 +127,8 @@ class ActiveSessions extends Component
                 $query->where('sessions.user_id', $authUser->id);
             }
 
-            if (trim($this->search) !== '') {
-                $query->where(function ($subQuery) use ($operator, $term) {
+            if ($cleanSearch !== '') {
+                $query->where(function ($subQuery) use ($operator, $term): void {
                     $subQuery->where('users.first_name', $operator, $term)
                         ->orWhere('users.last_name', $operator, $term)
                         ->orWhere('users.username', $operator, $term)
@@ -97,15 +140,15 @@ class ActiveSessions extends Component
 
             $rows = $query
                 ->orderByDesc('sessions.last_activity')
-                ->get();
+                ->paginate($this->perPage, ['*'], 'activeSessionsPage');
 
-            return $rows->map(function (object $row) use ($currentSessionId, $authUser): array {
+            $items = collect($rows->items())->map(function (object $row) use ($currentSessionId, $authUser): array {
                 $parsed = $this->parseUserAgent((string) ($row->user_agent ?? ''));
                 $timestamp = (int) ($row->last_activity ?? 0);
                 $rowUserId = (int) ($row->user_id ?? 0);
-                $email = mb_strtolower(trim((string) ($row->email ?? '')));
-                $username = mb_strtolower(trim((string) ($row->username ?? '')));
-                $rawRole = mb_strtolower(trim((string) ($row->role ?? 'assistant')));
+                $email = Str::lower(trim((string) ($row->email ?? '')));
+                $username = Str::lower(trim((string) ($row->username ?? '')));
+                $rawRole = Str::lower(trim((string) ($row->role ?? 'assistant')));
 
                 return [
                     'id'                  => (string) $row->id,
@@ -116,7 +159,7 @@ class ActiveSessions extends Component
                     'user_role'           => $rawRole !== '' ? Str::title(str_replace(['_', '-'], ' ', $rawRole)) : 'Assistant',
                     'browser'             => $parsed['browser'],
                     'os'                  => $parsed['os'],
-                    'ip_address'          => (string) ($row->ip_address ?: 'Unknown IP'),
+                    'ip_address'          => Str::lower(trim((string) ($row->ip_address ?: 'unknown ip'))),
                     'last_activity_human' => $timestamp > 0
                         ? Carbon::createFromTimestamp($timestamp)->diffForHumans()
                         : 'Unknown',
@@ -124,6 +167,17 @@ class ActiveSessions extends Component
                     'is_own_user'         => $rowUserId === (int) $authUser->id,
                 ];
             })->all();
+
+            return new LengthAwarePaginator(
+                $items,
+                $rows->total(),
+                $rows->perPage(),
+                $rows->currentPage(),
+                [
+                    'path'     => LengthAwarePaginator::resolveCurrentPath(),
+                    'pageName' => 'activeSessionsPage',
+                ]
+            );
         } catch (Throwable $e) {
             Log::error('Failed loading active sessions: ' . $e->getMessage(), [
                 'exception' => $e,
@@ -131,12 +185,48 @@ class ActiveSessions extends Component
 
             $this->dispatch('toast', message: 'Unable to load active sessions right now.', type: 'error');
 
-            return [];
+            return $paginator;
+        }
+    }
+
+    public function getHasOtherSessionsProperty(): bool
+    {
+        $authUser = Auth::user();
+        if (! $authUser || ! Auth::check()) {
+            return false;
+        }
+
+        try {
+            $currentSessionId = session()->getId();
+            $lifetimeMinutes = (int) config('session.lifetime', 120);
+            $cutoffTimestamp = Carbon::now()->subMinutes($lifetimeMinutes)->timestamp;
+            $canViewAllUsers = $this->canManageAllSessions($authUser);
+
+            $query = DB::table('sessions')
+                ->whereNotNull('sessions.user_id')
+                ->where('sessions.last_activity', '>=', $cutoffTimestamp)
+                ->where('sessions.id', '!=', $currentSessionId);
+
+            if (! $canViewAllUsers) {
+                $query->where('sessions.user_id', $authUser->id);
+            }
+
+            return $query->exists();
+        } catch (Throwable $e) {
+            Log::error('Failed checking other sessions: ' . $e->getMessage(), [
+                'exception' => $e,
+            ]);
+
+            return false;
         }
     }
 
     public function openLogoutOthersModal(): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         $this->resetValidation();
         $this->currentPassword = '';
         $this->showLogoutOthersModal = true;
@@ -151,13 +241,23 @@ class ActiveSessions extends Component
 
     public function logoutOtherDevices(): void
     {
-        $this->validate([
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
+        $rules = [
             'currentPassword' => ['required', 'string'],
-        ], [
+        ];
+
+        $messages = [
             'currentPassword.required' => 'Please enter your current password to continue.',
-        ], [
+        ];
+
+        $attributes = [
             'currentPassword' => 'current password',
-        ]);
+        ];
+
+        $this->validate($rules, $messages, $attributes);
 
         $user = Auth::user();
         if (! $user) {
@@ -223,13 +323,18 @@ class ActiveSessions extends Component
 
     public function revokeSession(string $sessionId): void
     {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
         $user = Auth::user();
-        if (! $user || $sessionId === '') {
+        $cleanSessionId = trim($sessionId);
+        if (! $user || $cleanSessionId === '') {
             return;
         }
 
         $currentSessionId = session()->getId();
-        if (hash_equals($currentSessionId, $sessionId)) {
+        if (hash_equals($currentSessionId, $cleanSessionId)) {
             $this->dispatch('toast', message: 'You cannot log out your current session here.', type: 'error');
 
             return;
@@ -240,7 +345,7 @@ class ActiveSessions extends Component
 
             $targetQuery = DB::table('sessions')
                 ->select(['id', 'user_id', 'ip_address', 'user_agent'])
-                ->where('id', $sessionId);
+                ->where('id', $cleanSessionId);
 
             if (! $canManageAll) {
                 $targetQuery->where('user_id', $user->id);
@@ -254,9 +359,9 @@ class ActiveSessions extends Component
                 return;
             }
 
-            $deleted = DB::transaction(function () use ($sessionId, $user, $target): int {
+            $deleted = DB::transaction(function () use ($cleanSessionId, $user, $target): int {
                 $count = DB::table('sessions')
-                    ->where('id', $sessionId)
+                    ->where('id', $cleanSessionId)
                     ->delete();
 
                 if ($count > 0) {
@@ -282,13 +387,13 @@ class ActiveSessions extends Component
 
     private function canManageAllSessions(object $user): bool
     {
-        if (method_exists($user, 'hasAnyRole') && $user->hasAnyRole(['admin', 'super_admin', 'librarian'])) {
+        if (method_exists($user, 'hasAnyRole') && $user->hasAnyRole(['admin', 'super-admin', 'super_admin', 'librarian'])) {
             return true;
         }
 
-        $role = mb_strtolower(trim((string) ($user->role ?? '')));
+        $role = Str::lower(trim((string) ($user->role ?? '')));
 
-        return in_array($role, ['admin', 'super_admin', 'librarian'], true);
+        return in_array($role, ['admin', 'super-admin', 'super_admin', 'librarian'], true);
     }
 
     private function formatUserDisplayName(object $row, string $username, string $email, int $userId): string
@@ -318,11 +423,11 @@ class ActiveSessions extends Component
     private function recordSessionRevoked(int $actorId, object $targetSession, string $mode): void
     {
         $parsed = $this->parseUserAgent((string) ($targetSession->user_agent ?? ''));
-        $ipAddress = (string) ($targetSession->ip_address ?: 'Unknown IP');
+        $ipAddress = Str::lower(trim((string) ($targetSession->ip_address ?: 'unknown ip')));
         $targetUserId = (int) ($targetSession->user_id ?? $actorId);
         $timestamp = now();
         $modeLabel = $mode === 'logout_other_devices' ? 'logout all other devices' : 'single session logout';
-        $description = "Revoked session for user #{$targetUserId} ({$parsed['browser']} on {$parsed['os']}, IP: {$ipAddress}) via {$modeLabel} at {$timestamp->toDateTimeString()}.";
+        $description = Str::lower("revoked session for user #{$targetUserId} ({$parsed['browser']} on {$parsed['os']}, ip: {$ipAddress}) via {$modeLabel} at {$timestamp->toDateTimeString()}.");
 
         ActivityLog::create([
             'user_id'     => $actorId,
@@ -376,8 +481,12 @@ class ActiveSessions extends Component
     #[Title('Active Sessions')]
     public function render(): View
     {
+        $paginatedSessions = $this->paginatedSessions;
+
         return view('livewire.active-sessions', [
-            'sessions' => $this->sessions,
+            'sessions'        => $paginatedSessions->items(),
+            'sessionPaginator' => $paginatedSessions,
+            'hasOtherSessions' => $this->hasOtherSessions,
         ]);
     }
 }

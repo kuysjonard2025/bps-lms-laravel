@@ -1,3 +1,8 @@
+{{-- resources/views/livewire/active-sessions.blade.php --}}
+@php
+    use Illuminate\Support\Str;
+@endphp
+
 <div class="space-y-5">
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -14,12 +19,13 @@
                     id="active-sessions-search"
                     type="text"
                     wire:model.live.debounce.300ms="search"
+                    wire:keydown.escape="$set('search', '')"
                     placeholder="Search user, email, or IP..."
                     class="w-full rounded-xl border border-surface-border bg-surface-card px-3.5 py-2 text-xs text-content-heading placeholder:text-content-muted focus:border-brand-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/20"
                 >
             </div>
 
-            @if (collect($sessions)->where('is_current', false)->isNotEmpty())
+            @if ($hasOtherSessions)
                 <button
                     type="button"
                     wire:click="openLogoutOthersModal"
@@ -31,7 +37,7 @@
         </div>
     </div>
 
-    <div wire:loading.flex wire:target="search,revokeSession,logoutOtherDevices" class="items-center gap-2 text-xs font-semibold text-brand-primary">
+    <div wire:loading.flex wire:target="search,perPage,previousPage,nextPage,gotoPage,revokeSession,logoutOtherDevices" class="items-center gap-2 text-xs font-semibold text-brand-primary">
         <span class="animate-spin h-3.5 w-3.5 border-2 border-brand-primary border-t-transparent rounded-full"></span>
         <span>Updating active sessions...</span>
     </div>
@@ -50,13 +56,13 @@
                 </thead>
                 <tbody class="divide-y divide-surface-border/70 bg-surface-card">
                     @forelse ($sessions as $session)
-                        <tr class="hover:bg-surface-canvas/60 transition-colors">
+                        <tr wire:key="active-session-{{ $session['id'] }}" class="hover:bg-surface-canvas/60 transition-colors">
                             <td class="px-4 py-3 whitespace-nowrap">
                                 <div class="font-semibold text-content-heading">
-                                    {{ $session['user_name'] }}
+                                    {{ Str::title((string) $session['user_name']) }}
                                 </div>
                                 <div class="text-[11px] text-content-muted">
-                                    {{ $session['user_role'] }}@if ($session['user_email']) &bull; {{ $session['user_email'] }}@endif
+                                    {{ Str::title((string) $session['user_role']) }}@if ($session['user_email']) &bull; {{ Str::lower((string) $session['user_email']) }}@endif
                                 </div>
                             </td>
                             <td class="px-4 py-3 font-medium text-content-heading whitespace-nowrap">
@@ -65,7 +71,7 @@
                                 <span>{{ $session['os'] }}</span>
                             </td>
                             <td class="px-4 py-3 font-mono text-content-body whitespace-nowrap">
-                                {{ $session['ip_address'] }}
+                                {{ Str::upper((string) $session['ip_address']) }}
                             </td>
                             <td class="px-4 py-3 text-content-body whitespace-nowrap">
                                 {{ $session['last_activity_human'] }}
@@ -97,6 +103,71 @@
                     @endforelse
                 </tbody>
             </table>
+        </div>
+
+        {{-- Always-Visible Active Sessions Pagination Footer --}}
+        <div wire:key="active-sessions-pagination-footer" class="px-4 sm:px-6 py-3 border-t border-surface-border bg-surface-canvas/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3 text-xs text-content-body">
+                <span>
+                    Showing
+                    <strong class="text-content-heading">{{ $sessionPaginator->firstItem() ?? 0 }}</strong>
+                    to
+                    <strong class="text-content-heading">{{ $sessionPaginator->lastItem() ?? 0 }}</strong>
+                    of
+                    <strong class="text-content-heading">{{ $sessionPaginator->total() }}</strong>
+                    entries
+                </span>
+
+                <div class="flex items-center gap-1">
+                    <span class="text-content-muted">Show:</span>
+                    @foreach ([10, 25, 50] as $size)
+                        <button
+                            type="button"
+                            wire:click="$set('perPage', {{ $size }})"
+                            class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $size }}
+                        </button>
+                    @endforeach
+                </div>
+            </div>
+
+            @if ($sessionPaginator->lastPage() > 1)
+                <nav aria-label="Active Sessions Pagination" class="flex items-center gap-1.5 overflow-x-auto self-start sm:self-auto">
+                    <button
+                        type="button"
+                        wire:click="previousPage('activeSessionsPage')"
+                        wire:loading.attr="disabled"
+                        @if ($sessionPaginator->onFirstPage()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $sessionPaginator->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Prev
+                    </button>
+
+                    @for ($page = 1; $page <= $sessionPaginator->lastPage(); $page++)
+                        <button
+                            type="button"
+                            wire:key="asess-page-btn-{{ $page }}"
+                            wire:click="gotoPage({{ $page }}, 'activeSessionsPage')"
+                            wire:loading.attr="disabled"
+                            aria-current="{{ $sessionPaginator->currentPage() === $page ? 'page' : 'false' }}"
+                            class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $sessionPaginator->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                        >
+                            {{ $page }}
+                        </button>
+                    @endfor
+
+                    <button
+                        type="button"
+                        wire:click="nextPage('activeSessionsPage')"
+                        wire:loading.attr="disabled"
+                        @if (! $sessionPaginator->hasMorePages()) disabled @endif
+                        class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $sessionPaginator->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                    >
+                        Next
+                    </button>
+                </nav>
+            @endif
         </div>
     </div>
 

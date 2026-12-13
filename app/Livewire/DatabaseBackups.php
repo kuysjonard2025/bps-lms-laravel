@@ -5,22 +5,27 @@ namespace App\Livewire;
 use App\Livewire\Helpers\SanitizesInputs;
 use App\Livewire\Traits\LogsActivity;
 use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
+use Livewire\WithPagination;
 use Throwable;
 
 class DatabaseBackups extends Component
 {
-    use SanitizesInputs;
+    use WithPagination, SanitizesInputs;
 
     public bool $isCreatingBackup = false;
+
+    public int $perPage = 10;
 
     private function authorizeBackupAccess(): bool
     {
@@ -35,12 +40,12 @@ class DatabaseBackups extends Component
         }
 
         if (method_exists($user, 'hasAnyRole')) {
-            $allowed = (bool) $user->hasAnyRole(['admin', 'super-admin', 'librarian']);
+            $allowed = (bool) $user->hasAnyRole(['admin', 'super-admin', 'super_admin', 'librarian']);
         } elseif (method_exists($user, 'hasRole')) {
-            $allowed = (bool) ($user->hasRole('admin') || $user->hasRole('super-admin') || $user->hasRole('librarian'));
+            $allowed = (bool) ($user->hasRole('admin') || $user->hasRole('super-admin') || $user->hasRole('super_admin') || $user->hasRole('librarian'));
         } else {
-            $role = strtolower((string) ($user->role ?? ''));
-            $allowed = in_array($role, ['admin', 'super-admin', 'librarian'], true);
+            $role = Str::lower(trim((string) ($user->role ?? '')));
+            $allowed = in_array($role, ['admin', 'super-admin', 'super_admin', 'librarian'], true);
         }
 
         if (! $allowed) {
@@ -56,6 +61,13 @@ class DatabaseBackups extends Component
         }
 
         return true;
+    }
+
+    public function updatedPerPage(mixed $value): void
+    {
+        $allowed = [10, 25, 50];
+        $this->perPage = in_array((int) $value, $allowed, true) ? (int) $value : 10;
+        $this->resetPage('backupsPage');
     }
 
     private function resolveBackupDisk(): FilesystemAdapter
@@ -94,7 +106,7 @@ class DatabaseBackups extends Component
         }
 
         $normalized = trim($fileName);
-        if ($normalized === '' || str_contains($normalized, '..') || ! str_ends_with(strtolower($normalized), '.zip')) {
+        if ($normalized === '' || str_contains($normalized, '..') || ! str_ends_with(Str::lower($normalized), '.zip')) {
             return false;
         }
 
@@ -136,7 +148,7 @@ class DatabaseBackups extends Component
             $exitCode = Artisan::call('backup:run', ['--only-db' => true]);
             $output = trim(Artisan::output());
 
-            $lower = strtolower($output);
+            $lower = Str::lower($output);
             $hasError = $exitCode !== 0
                 || str_contains($lower, 'backup failed')
                 || str_contains($lower, 'exception')
@@ -167,6 +179,7 @@ class DatabaseBackups extends Component
                     ]
                 );
 
+                $this->resetPage('backupsPage');
                 $message = 'Database backup created successfully.';
                 session()->flash('success', $message);
                 $this->dispatch('toast', message: $message, type: 'success');
@@ -216,9 +229,9 @@ class DatabaseBackups extends Component
                 LogsActivity::logCustomActivity(
                     logName: 'backup',
                     event: 'downloaded',
-                    description: 'downloaded database backup archive: ' . strtolower(basename($fileName)),
+                    description: 'downloaded database backup archive: ' . Str::lower(basename($fileName)),
                     properties: [
-                        'file'    => strtolower($fileName),
+                        'file'    => Str::lower($fileName),
                         'user_id' => Auth::id(),
                     ]
                 );
@@ -281,9 +294,9 @@ class DatabaseBackups extends Component
                 LogsActivity::logCustomActivity(
                     logName: 'backup',
                     event: 'deleted',
-                    description: 'deleted database backup archive: ' . strtolower(basename($fileName)),
+                    description: 'deleted database backup archive: ' . Str::lower(basename($fileName)),
                     properties: [
-                        'file'    => strtolower($fileName),
+                        'file'    => Str::lower($fileName),
                         'user_id' => Auth::id(),
                     ]
                 );
@@ -309,7 +322,9 @@ class DatabaseBackups extends Component
     #[Title('Database Backups')]
     public function render()
     {
-        $backups = collect();
+        $paginatedBackups = new LengthAwarePaginator([], 0, $this->perPage, 1, [
+            'pageName' => 'backupsPage',
+        ]);
         $stats = [
             'total_backups' => 0,
             'total_size'    => 0,
@@ -317,20 +332,21 @@ class DatabaseBackups extends Component
         ];
 
         try {
-            if (! Auth::check()) {
+            if (! $this->authorizeBackupAccess()) {
                 return view('livewire.database-backups', [
-                    'backups' => $backups,
-                    'stats'   => $stats,
+                    'backups'         => $paginatedBackups->items(),
+                    'backupPaginator' => $paginatedBackups,
+                    'stats'           => $stats,
                 ]);
             }
 
             $disk = $this->resolveBackupDisk();
 
             $files = collect($disk->allFiles())
-                ->filter(fn ($file) => is_string($file) && str_ends_with(strtolower($file), '.zip'))
+                ->filter(fn ($file) => is_string($file) && str_ends_with(Str::lower($file), '.zip'))
                 ->values();
 
-            $backups = $files->map(function (string $file) use ($disk): array {
+            $allBackups = $files->map(function (string $file) use ($disk): array {
                 return [
                     'file_name'     => $file,
                     'file_size'     => (int) $disk->size($file),
@@ -339,18 +355,33 @@ class DatabaseBackups extends Component
             })->sortByDesc('last_modified')->values();
 
             $stats = [
-                'total_backups' => $backups->count(),
-                'total_size'    => (int) $backups->sum('file_size'),
-                'last_backup'   => $backups->first()['last_modified'] ?? null,
+                'total_backups' => $allBackups->count(),
+                'total_size'    => (int) $allBackups->sum('file_size'),
+                'last_backup'   => $allBackups->first()['last_modified'] ?? null,
             ];
+
+            $currentPage = LengthAwarePaginator::resolveCurrentPage('backupsPage');
+            $slice = $allBackups->slice(($currentPage - 1) * $this->perPage, $this->perPage)->values();
+
+            $paginatedBackups = new LengthAwarePaginator(
+                $slice,
+                $allBackups->count(),
+                $this->perPage,
+                $currentPage,
+                [
+                    'path'     => LengthAwarePaginator::resolveCurrentPath(),
+                    'pageName' => 'backupsPage',
+                ]
+            );
         } catch (Throwable $e) {
             Log::error('Error loading backup archives: ' . $e->getMessage());
             $this->dispatch('toast', message: 'Unable to load backup archives.', type: 'error');
         }
 
         return view('livewire.database-backups', [
-            'backups' => $backups,
-            'stats'   => $stats,
+            'backups'         => $paginatedBackups->items(),
+            'backupPaginator' => $paginatedBackups,
+            'stats'           => $stats,
         ]);
     }
 }

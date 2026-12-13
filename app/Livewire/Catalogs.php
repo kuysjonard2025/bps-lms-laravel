@@ -27,6 +27,7 @@ class Catalogs extends Component
     use WithPagination, SanitizesInputs;
 
     public string $search = '';
+    public int $perPage = 10;
 
     public bool $showModal = false;
     public bool $showDeleteModal = false;
@@ -54,6 +55,13 @@ class Catalogs extends Component
     #[On('catalogs-imported')]
     public function handleCatalogsImported(): void
     {
+        $this->resetPage();
+    }
+
+    public function updatedPerPage($value): void
+    {
+        $allowed = [10, 25, 50];
+        $this->perPage = in_array((int) $value, $allowed, true) ? (int) $value : 10;
         $this->resetPage();
     }
 
@@ -87,41 +95,10 @@ class Catalogs extends Component
         return config('database.default') === 'pgsql' ? 'ilike' : 'like';
     }
 
-    private function nonAuthorAssetTypes(): array
-    {
-        return [
-            'NEWSPAPER',
-            'NEWSPAPERS',
-            'MAGAZINE',
-            'MAGAZINES',
-            'JOURNAL',
-            'JOURNALS',
-            'PERIODICAL',
-            'PERIODICALS',
-            'SERIAL',
-            'SERIALS',
-        ];
-    }
-
-    public function getIsAuthorOptionalProperty(): bool
-    {
-        if (! $this->asset_type_id) {
-            return false;
-        }
-
-        $typeName = strtoupper(trim((string) AssetType::whereKey($this->asset_type_id)->value('name')));
-
-        return in_array($typeName, $this->nonAuthorAssetTypes(), true);
-    }
-
     private function buildRules(): array
     {
-        $authorRule = $this->isAuthorOptional
-            ? ['nullable', 'exists:authors,id']
-            : ['required', 'exists:authors,id'];
-
         return [
-            'author_id'            => $authorRule,
+            'author_id'            => ['required', 'exists:authors,id'],
             'asset_type_id'        => ['required', 'exists:asset_types,id'],
             'publisher_id'         => ['required', 'exists:publishers,id'],
             'general_reference_id' => ['required', 'exists:general_references,id'],
@@ -131,18 +108,11 @@ class Catalogs extends Component
                 'min:3',
                 'max:255',
                 Rule::unique('catalogs')->where(function ($query) {
-                    $query->where('asset_type_id', $this->asset_type_id)
+                    return $query->where('author_id', $this->author_id)
+                        ->where('asset_type_id', $this->asset_type_id)
                         ->where('publisher_id', $this->publisher_id)
                         ->where('general_reference_id', $this->general_reference_id)
                         ->where('publication_year', $this->publication_year);
-
-                    if ($this->author_id === null) {
-                        $query->whereNull('author_id');
-                    } else {
-                        $query->where('author_id', $this->author_id);
-                    }
-
-                    return $query;
                 })->ignore($this->catalogIdBeingEdited),
             ],
             'call_number'          => ['required', 'string', 'max:50'],
@@ -186,12 +156,6 @@ class Catalogs extends Component
         if (blank($value)) {
             $this->asset_type_id = null;
             $this->assetTypeSearch = '';
-            return;
-        }
-
-        if ($this->isAuthorOptional) {
-            $this->author_id = null;
-            $this->authorSearch = '';
         }
     }
 
@@ -232,14 +196,8 @@ class Catalogs extends Component
         }
     }
 
-    public function selectAuthor(?int $id): void
+    public function selectAuthor(int $id): void
     {
-        if (! $id) {
-            $this->author_id = null;
-            $this->authorSearch = '';
-            return;
-        }
-
         $author = Author::find($id);
         if ($author) {
             $this->author_id = (int) $author->id;
@@ -250,16 +208,9 @@ class Catalogs extends Component
     public function selectAssetType(int $id): void
     {
         $type = AssetType::find($id);
-        if (! $type) {
-            return;
-        }
-
-        $this->asset_type_id = (int) $type->id;
-        $this->assetTypeSearch = (string) $type->name;
-
-        if ($this->isAuthorOptional) {
-            $this->author_id = null;
-            $this->authorSearch = '';
+        if ($type) {
+            $this->asset_type_id = (int) $type->id;
+            $this->assetTypeSearch = (string) $type->name;
         }
     }
 
@@ -339,18 +290,10 @@ class Catalogs extends Component
         $this->edition = blank($this->edition) ? null : $this->edition;
         $this->description = blank($this->description) ? null : $this->description;
 
-        if ($this->isAuthorOptional) {
-            $this->author_id = null;
-        }
-
         $validated = $this->validate($this->buildRules(), [], $this->validationAttributesMap());
 
         if (blank($validated['isbn_issn'])) {
             $validated['isbn_issn'] = $this->generateUniqueIsbn();
-        }
-
-        if ($this->isAuthorOptional) {
-            $validated['author_id'] = null;
         }
 
         try {
@@ -466,7 +409,7 @@ class Catalogs extends Component
         $catalogs = Catalog::with(['author', 'assetType', 'publisher', 'generalReference'])
             ->when(trim($this->search), fn ($query, $term) => $query->search($term))
             ->latest()
-            ->paginate(10);
+            ->paginate($this->perPage);
 
         $authors = Author::query()
             ->when(trim($this->authorSearch) !== '', fn ($q) => $q->where('name', $op, '%' . trim($this->authorSearch) . '%'))

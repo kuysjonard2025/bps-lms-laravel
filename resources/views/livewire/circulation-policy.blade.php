@@ -1,4 +1,4 @@
-<?php // resources/views/livewire/circulation-policy.blade.php ?>
+{{-- resources/views/livewire/circulation-policy.blade.php --}}
 @php
     use Illuminate\Support\Str;
 @endphp
@@ -29,43 +29,6 @@
             @endif
         </button>
     </section>
-
-    {{-- Quick Summary Strip --}}
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div class="bg-surface-card rounded-xl border border-surface-border p-4 flex items-center justify-between shadow-2xs">
-            <div>
-                <p class="text-[11px] font-semibold uppercase tracking-wider text-content-muted">LOAN LIMIT SCOPE</p>
-                <p class="text-sm font-bold text-content-heading mt-0.5">{{ Str::headline($studentTypeName) }} Only</p>
-            </div>
-            <span class="px-2.5 py-1 text-[11px] font-semibold rounded-full bg-brand-tint-light text-brand-primary">{{ Str::headline($studentTypeName) }} Scope</span>
-        </div>
-
-        <div class="bg-surface-card rounded-xl border border-surface-border p-4 flex items-center justify-between shadow-2xs">
-            <div>
-                <p class="text-[11px] font-semibold uppercase tracking-wider text-content-muted">{{ strtoupper($studentTypeName) }} MAX BORROW</p>
-                <p class="text-sm font-bold text-content-heading mt-0.5">
-                    {{ $limit ? $limit->max_borrow_limit . ' ' . Str::plural('Item', $limit->max_borrow_limit) : 'Not Configured' }}
-                </p>
-            </div>
-            <span class="text-xs font-medium text-content-muted">Per {{ Str::headline($studentTypeName) }}</span>
-        </div>
-
-        <div class="bg-surface-card rounded-xl border border-surface-border p-4 flex items-center justify-between shadow-2xs">
-            <div>
-                <p class="text-[11px] font-semibold uppercase tracking-wider text-content-muted">{{ strtoupper($studentTypeName) }} LOAN PERIOD</p>
-                <p class="text-sm font-bold text-content-heading mt-0.5">
-                    {{ $limit ? $limit->loan_duration_days . ' ' . Str::plural('Day', $limit->loan_duration_days) : 'Not Configured' }}
-                </p>
-            </div>
-            <button
-                wire:click="editLimit({{ $limit?->id }})"
-                type="button"
-                class="text-xs font-semibold text-brand-primary hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
-            >
-                Edit
-            </button>
-        </div>
-    </div>
 
     {{-- Tabs & Search Bar --}}
     <div class="bg-surface-card rounded-2xl border border-surface-border shadow-2xs overflow-hidden">
@@ -118,6 +81,10 @@
 
         {{-- TAB 1: Circulation Penalties --}}
         @if ($activeTab === 'circulation')
+            <div wire:loading.flex wire:target="search,perPage,previousPage,nextPage,gotoPage" class="items-center justify-center gap-2 py-2.5 text-xs font-medium text-brand-primary bg-brand-tint-light border-b border-surface-border">
+                <span>Updating penalty rules...</span>
+            </div>
+
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-surface-border text-left">
                     <thead class="bg-surface-canvas text-[11px] font-semibold uppercase tracking-wider text-content-muted">
@@ -173,11 +140,70 @@
                 </table>
             </div>
 
-            @if ($policies->hasPages())
-                <div class="px-4 sm:px-6 py-3 border-t border-surface-border bg-surface-canvas">
-                    {{ $policies->links() }}
+            {{-- Always-Visible Pagination Footer --}}
+            <div wire:key="circulation-policies-pagination-footer" class="px-4 sm:px-6 py-3 border-t border-surface-border bg-surface-canvas/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-3 text-xs text-content-body">
+                    <span>
+                        Showing
+                        <strong class="text-content-heading">{{ $policies->firstItem() ?? 0 }}</strong>
+                        to
+                        <strong class="text-content-heading">{{ $policies->lastItem() ?? 0 }}</strong>
+                        of
+                        <strong class="text-content-heading">{{ $policies->total() }}</strong>
+                        entries
+                    </span>
+
+                    <div class="flex items-center gap-1">
+                        <span class="text-content-muted">Show:</span>
+                        @foreach ([10, 25, 50] as $size)
+                            <button
+                                type="button"
+                                wire:click="$set('perPage', {{ $size }})"
+                                class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
+                            >
+                                {{ $size }}
+                            </button>
+                        @endforeach
+                    </div>
                 </div>
-            @endif
+
+                @if ($policies->lastPage() > 1)
+                    <nav aria-label="Pagination Navigation" class="flex items-center gap-1.5 overflow-x-auto self-start sm:self-auto">
+                        <button
+                            type="button"
+                            wire:click="previousPage('policiesPage')"
+                            wire:loading.attr="disabled"
+                            @if ($policies->onFirstPage()) disabled @endif
+                            class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ $policies->onFirstPage() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                        >
+                            Prev
+                        </button>
+
+                        @for ($page = 1; $page <= $policies->lastPage(); $page++)
+                            <button
+                                type="button"
+                                wire:key="cp-page-btn-{{ $page }}"
+                                wire:click="gotoPage({{ $page }}, 'policiesPage')"
+                                wire:loading.attr="disabled"
+                                aria-current="{{ $policies->currentPage() === $page ? 'page' : 'false' }}"
+                                class="min-w-7 px-2 py-1 rounded-lg border text-xs font-semibold transition cursor-pointer {{ $policies->currentPage() === $page ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading border-surface-border hover:bg-brand-tint-light' }}"
+                            >
+                                {{ $page }}
+                            </button>
+                        @endfor
+
+                        <button
+                            type="button"
+                            wire:click="nextPage('policiesPage')"
+                            wire:loading.attr="disabled"
+                            @if (! $policies->hasMorePages()) disabled @endif
+                            class="px-2.5 py-1 rounded-lg border border-surface-border text-xs font-semibold transition {{ ! $policies->hasMorePages() ? 'bg-surface-canvas text-content-muted opacity-50 cursor-not-allowed' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light cursor-pointer' }}"
+                        >
+                            Next
+                        </button>
+                    </nav>
+                @endif
+            </div>
         @endif
 
         {{-- TAB 2: Penalty Loan Limit (Student Only) --}}
@@ -221,6 +247,13 @@
 
     {{-- Penalty Policy Modal --}}
     @if ($showModal)
+        @php
+            $assetTypeOptions = $assetTypes
+                ->map(fn ($type) => ['id' => (int) $type->id, 'label' => Str::headline($type->name)])
+                ->values()
+                ->all();
+        @endphp
+
         <div
             @keydown.escape.window="$wire.closeModal()"
             class="fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -230,8 +263,8 @@
         >
             <div wire:click="closeModal" class="fixed inset-0 bg-content-heading/55 backdrop-blur-2xs"></div>
 
-            <div class="relative bg-surface-card rounded-2xl shadow-xl w-full max-w-lg z-10 overflow-hidden border border-surface-border">
-                <div class="px-6 py-4 bg-surface-canvas border-b border-surface-border flex items-center justify-between">
+            <div class="relative bg-surface-card rounded-2xl shadow-xl w-full max-w-lg z-10 border border-surface-border">
+                <div class="px-6 py-4 bg-surface-canvas border-b border-surface-border flex items-center justify-between rounded-t-2xl">
                     <h2 id="policy-modal-title" class="text-sm font-bold text-content-heading">
                         {{ $isEditing ? 'Edit Asset Rule' : 'Create Asset Rule' }}
                     </h2>
@@ -256,20 +289,84 @@
                             >
                         </div>
 
-                        <div>
-                            <label for="policy-asset-type" class="block text-xs font-semibold text-content-heading mb-1">
+                        <div
+                            x-data="{
+                                open: false,
+                                query: '',
+                                selectedId: @entangle('asset_type_id').live,
+                                options: @js($assetTypeOptions),
+                                get filtered() {
+                                    const q = this.query.trim().toLowerCase();
+                                    if (!q) return this.options;
+                                    return this.options.filter(o => o.label.toLowerCase().includes(q));
+                                },
+                                get selectedLabel() {
+                                    const found = this.options.find(o => Number(o.id) === Number(this.selectedId));
+                                    return found ? found.label : '';
+                                },
+                                choose(opt) {
+                                    this.selectedId = opt.id;
+                                    this.query = '';
+                                    this.open = false;
+                                },
+                                clearSelection() {
+                                    this.selectedId = null;
+                                    this.query = '';
+                                }
+                            }"
+                            @click.outside="open = false"
+                            class="relative"
+                        >
+                            <label for="policy-asset-type-search" class="block text-xs font-semibold text-content-heading mb-1">
                                 Asset Type <span class="text-brand-secondary">*</span>
                             </label>
-                            <select
-                                id="policy-asset-type"
-                                wire:model="asset_type_id"
-                                class="w-full text-xs rounded-xl border border-surface-border px-3 py-2 bg-surface-canvas text-content-heading focus:bg-surface-card focus:outline-none focus:ring-4 focus:ring-brand-primary/15 focus:border-brand-primary transition"
+
+                            <div class="relative">
+                                <input
+                                    id="policy-asset-type-search"
+                                    type="text"
+                                    x-model="query"
+                                    @focus="open = true"
+                                    @input="open = true"
+                                    :placeholder="selectedLabel || 'Search or select asset type...'"
+                                    autocomplete="off"
+                                    class="w-full text-xs rounded-xl border border-surface-border pl-3 pr-8 py-2 bg-surface-canvas text-content-heading placeholder:text-content-muted focus:bg-surface-card focus:outline-none focus:ring-4 focus:ring-brand-primary/15 focus:border-brand-primary transition"
+                                >
+                                <button
+                                    type="button"
+                                    x-show="selectedId || query"
+                                    @click="clearSelection()"
+                                    aria-label="Clear selected asset type"
+                                    class="absolute right-2.5 top-2 text-content-muted hover:text-content-heading text-xs cursor-pointer"
+                                >&times;</button>
+                            </div>
+
+                            <p x-show="selectedLabel && !open" class="text-[11px] text-brand-primary font-medium mt-1">
+                                Selected: <span x-text="selectedLabel"></span>
+                            </p>
+
+                            <div
+                                x-show="open"
+                                x-transition
+                                role="listbox"
+                                aria-label="Asset types"
+                                class="mt-1.5 max-h-48 overflow-y-auto rounded-xl border border-surface-border bg-surface-card shadow-lg divide-y divide-surface-border/60 z-20"
                             >
-                                <option value="">Select Asset Type</option>
-                                @foreach ($assetTypes as $type)
-                                    <option value="{{ $type->id }}">{{ Str::headline($type->name) }}</option>
-                                @endforeach
-                            </select>
+                                <template x-for="opt in filtered" :key="opt.id">
+                                    <button
+                                        type="button"
+                                        @click="choose(opt)"
+                                        :class="Number(selectedId) === Number(opt.id) ? 'bg-brand-tint-light text-brand-primary font-semibold' : 'text-content-heading hover:bg-surface-canvas'"
+                                        class="w-full text-left px-3 py-2 text-xs transition-colors cursor-pointer flex items-center justify-between"
+                                    >
+                                        <span x-text="opt.label"></span>
+                                    </button>
+                                </template>
+                                <div x-show="filtered.length === 0" class="px-3 py-3 text-xs text-content-muted text-center">
+                                    No matching asset types found.
+                                </div>
+                            </div>
+
                             @error('asset_type_id') <span class="text-[11px] text-brand-secondary mt-1 block font-medium">{{ $message }}</span> @enderror
                         </div>
                     </div>

@@ -5,6 +5,7 @@ namespace App\Livewire\Kiosk;
 use App\Models\KioskSetting;
 use App\Models\User;
 use Illuminate\Auth\Events\Lockout;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
@@ -30,18 +31,54 @@ class KioskLogin extends Component
 
     private function likeOperator(): string
     {
-        return config('database.default') === 'pgsql' ? 'ilike' : 'like';
+        return DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+    }
+
+    private function normalizeLogin(?string $value): string
+    {
+        $clean = Str::lower(trim(strip_tags((string) $value)));
+
+        if (mb_strlen($clean) > 100) {
+            $clean = mb_substr($clean, 0, 100);
+        }
+
+        return $clean;
+    }
+
+    private function sanitizePin(?string $value): string
+    {
+        $clean = trim(strip_tags((string) $value));
+
+        if (mb_strlen($clean) > 50) {
+            $clean = mb_substr($clean, 0, 50);
+        }
+
+        return $clean;
     }
 
     public function mount(): void
     {
-        if ($this->hasKioskSession()) {
-            $this->redirectRoute('kiosk.patron-log', navigate: true);
+        try {
+            if ($this->hasKioskSession()) {
+                $this->redirectRoute('kiosk.patron-log', navigate: true);
+            }
+        } catch (Throwable $e) {
+            Log::error('Failed checking kiosk session in KioskLogin::mount: ' . $e->getMessage(), [
+                'exception' => $e,
+            ]);
         }
+    }
+
+    public function updatedLogin(mixed $value): void
+    {
+        $this->login = $this->normalizeLogin((string) $value);
     }
 
     public function authenticate(): void
     {
+        $this->login = $this->normalizeLogin($this->login);
+        $this->pin = $this->sanitizePin($this->pin);
+
         $validated = $this->validate([
             'login'    => ['required', 'string', 'max:100'],
             'password' => ['required', 'string'],
@@ -53,10 +90,12 @@ class KioskLogin extends Component
         ]);
 
         try {
-            $loginValue = Str::lower(trim($validated['login']));
-            $pinValue = trim($validated['pin']);
+            $loginValue = $this->normalizeLogin($validated['login']);
+            $pinValue = $this->sanitizePin($validated['pin']);
             $op = $this->likeOperator();
-            $throttleKey = Str::transliterate('kiosk-login:' . $loginValue . '|' . request()->ip());
+            $likeTerm = '%' . addcslashes($loginValue, '%_\\') . '%';
+            $ipAddress = request()->ip() ?: 'unknown';
+            $throttleKey = Str::transliterate('kiosk-login:' . $loginValue . '|' . $ipAddress);
 
             if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
                 event(new Lockout(request()));
@@ -67,25 +106,33 @@ class KioskLogin extends Component
             }
 
             $user = User::query()
-                ->where(function ($query) use ($op, $loginValue) {
-                    $query->where('username', $op, $loginValue)
-                        ->orWhere('email', $op, $loginValue);
+                ->where(function ($query) use ($op, $likeTerm) {
+                    $query->where('username', $op, $likeTerm)
+                        ->orWhere('email', $op, $likeTerm);
                 })
                 ->first();
 
-            if (! $user || ! Hash::check($validated['password'], $user->password)) {
+            if (! $user || ! Hash::check((string) $validated['password'], (string) $user->password)) {
                 $this->failAttempt($throttleKey, 'login', 'Invalid Staff Credentials.');
                 return;
             }
 
-            if (! $user->hasAnyRole(['librarian', 'assistant'])) {
+            $allowedRoles = ['librarian', 'assistant'];
+            $hasRole = method_exists($user, 'hasAnyRole')
+                ? (bool) $user->hasAnyRole($allowedRoles)
+                : in_array(Str::lower(trim((string) ($user->role ?? ''))), $allowedRoles, true);
+
+            if (! $hasRole) {
                 $this->failAttempt($throttleKey, 'login', 'Only Librarian Or Assistant Staff Can Unlock The Kiosk.');
                 return;
             }
 
-            $kioskSetting = KioskSetting::where('is_active', true)->orderBy('id')->first();
+            $kioskSetting = KioskSetting::query()
+                ->where('is_active', true)
+                ->orderBy('id')
+                ->first();
 
-            if (! $kioskSetting || ! Hash::check($pinValue, $kioskSetting->access_code_hash)) {
+            if (! $kioskSetting || ! Hash::check($pinValue, (string) $kioskSetting->access_code_hash)) {
                 $this->failAttempt($throttleKey, 'pin', 'Invalid Kiosk Access PIN.');
                 return;
             }
@@ -93,15 +140,28 @@ class KioskLogin extends Component
             RateLimiter::clear($throttleKey);
             session()->regenerate();
 
+            $roleName = method_exists($user, 'getRoleNames')
+                ? Str::lower(trim((string) ($user->getRoleNames()->first() ?? 'staff')))
+                : Str::lower(trim((string) ($user->role ?? 'staff')));
+
+            $fullName = trim(implode(' ', array_filter([
+                $user->first_name ?? null,
+                $user->last_name ?? null,
+            ])));
+            if ($fullName === '') {
+                $fullName = (string) ($user->name ?? $user->username ?? 'Staff User');
+            }
+
             session()->put('kiosk_session', [
                 'user_id'      => $user->id,
-                'role'         => $user->getRoleNames()->first(),
-                'full_name'    => trim("{$user->first_name} {$user->last_name}"),
+                'role'         => $roleName,
+                'full_name'    => Str::lower($fullName),
                 'logged_in_at' => now()->toDateTimeString(),
             ]);
             session()->put('kiosk_authenticated', true);
             session()->put('kiosk_unlocked_by', $user->id);
 
+            $this->dispatch('toast', type: 'success', message: 'Kiosk terminal unlocked.');
             $this->redirectRoute('kiosk.patron-log', navigate: true);
         } catch (Throwable $e) {
             Log::error('Kiosk terminal authentication error: ' . $e->getMessage(), [

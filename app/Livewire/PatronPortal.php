@@ -1,4 +1,4 @@
-<?php
+<?php // app/Livewire/PatronPortal.php
 
 namespace App\Livewire;
 
@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -28,10 +29,12 @@ class PatronPortal extends Component
     public string $activeTab = 'catalog'; // catalog | records | profile
     public string $recordFilter = 'all'; // all | borrowed | overdue | returned
     public string $recordSearch = '';
+    public int $recordPerPage = 10;
 
     public string $search = '';
     public string $assetTypeFilter = 'all';
     public string $assetTypeSearch = '';
+    public int $catalogPerPage = 12;
 
     private ?Patron $cachedPatron = null;
     private bool $patronResolved = false;
@@ -61,66 +64,108 @@ class PatronPortal extends Component
         return self::$columnExistsCache[$key];
     }
 
+    private function normalizeLower(?string $value, int $maxLength = 100): string
+    {
+        $clean = Str::lower(trim(strip_tags((string) $value)));
+
+        if ($maxLength > 0 && mb_strlen($clean) > $maxLength) {
+            $clean = mb_substr($clean, 0, $maxLength);
+        }
+
+        return $clean;
+    }
+
+    private function hasActivePatronSession(): bool
+    {
+        return $this->resolveCurrentPatron() !== null;
+    }
+
     public function setTab(string $tab): void
     {
         $allowed = ['catalog', 'records', 'profile'];
-        if (! in_array($tab, $allowed, true)) {
-            $tab = 'catalog';
+        $cleanTab = Str::lower(trim($tab));
+        if (! in_array($cleanTab, $allowed, true)) {
+            $cleanTab = 'catalog';
         }
 
-        if (($tab === 'records' || $tab === 'profile') && ! $this->resolveCurrentPatron()) {
+        if (($cleanTab === 'records' || $cleanTab === 'profile') && ! $this->hasActivePatronSession()) {
             $this->activeTab = 'catalog';
             $this->dispatch('toast', type: 'error', message: 'Please sign in as a patron to view your records and profile.');
             return;
         }
 
-        $this->activeTab = $tab;
-        $this->resetPage();
+        $this->activeTab = $cleanTab;
+        $this->resetPage('patronCatalogPage');
+        $this->resetPage('patronRecordsPage');
     }
 
     public function setRecordFilter(string $filter): void
     {
+        if (! $this->hasActivePatronSession()) {
+            $this->activeTab = 'catalog';
+            $this->dispatch('toast', type: 'error', message: 'Active patron session required to filter borrowing records.');
+            return;
+        }
+
         $allowed = ['all', 'borrowed', 'overdue', 'returned'];
-        $this->recordFilter = in_array($filter, $allowed, true) ? $filter : 'all';
-        $this->resetPage();
+        $cleanFilter = Str::lower(trim($filter));
+        $this->recordFilter = in_array($cleanFilter, $allowed, true) ? $cleanFilter : 'all';
+        $this->resetPage('patronRecordsPage');
     }
 
-    public function updatingRecordSearch(): void
+    public function updatedRecordSearch(): void
     {
-        $this->resetPage();
+        $this->recordSearch = $this->normalizeLower($this->recordSearch);
+        $this->resetPage('patronRecordsPage');
     }
 
-    public function updatingSearch(): void
+    public function updatedRecordPerPage(mixed $value): void
     {
-        $this->resetPage();
+        $allowed = [10, 25, 50];
+        $this->recordPerPage = in_array((int) $value, $allowed, true) ? (int) $value : 10;
+        $this->resetPage('patronRecordsPage');
     }
 
-    public function updatingAssetTypeFilter(): void
+    public function updatedSearch(): void
     {
-        $this->resetPage();
+        $this->search = $this->normalizeLower($this->search);
+        $this->resetPage('patronCatalogPage');
+    }
+
+    public function updatedCatalogPerPage(mixed $value): void
+    {
+        $allowed = [12, 24, 48];
+        $this->catalogPerPage = in_array((int) $value, $allowed, true) ? (int) $value : 12;
+        $this->resetPage('patronCatalogPage');
+    }
+
+    public function updatedAssetTypeFilter(): void
+    {
+        $this->resetPage('patronCatalogPage');
     }
 
     public function updatedAssetTypeSearch(string $value): void
     {
         try {
-            $clean = trim(strip_tags($value));
+            $clean = $this->normalizeLower($value);
             $this->assetTypeSearch = $clean;
 
-            if ($clean === '' || strtoupper($clean) === 'ALL ASSET TYPES') {
+            if ($clean === '' || $clean === 'all asset types') {
                 $this->assetTypeFilter = 'all';
-                $this->resetPage();
+                $this->resetPage('patronCatalogPage');
                 return;
             }
 
-            $matched = AssetType::where('name', $this->likeOperator(), $clean)->first();
+            $term = '%' . addcslashes($clean, '%_\\') . '%';
+            $matched = AssetType::query()->where('name', $this->likeOperator(), $term)->first();
             if ($matched) {
                 $this->assetTypeFilter = (string) $matched->id;
-                $this->resetPage();
+                $this->resetPage('patronCatalogPage');
             } elseif ($this->assetTypeFilter !== 'all') {
                 $currentType = AssetType::find($this->assetTypeFilter);
-                if (! $currentType || strcasecmp((string) $currentType->name, $clean) !== 0) {
+                if (! $currentType || Str::lower(trim((string) $currentType->name)) !== $clean) {
                     $this->assetTypeFilter = 'all';
-                    $this->resetPage();
+                    $this->resetPage('patronCatalogPage');
                 }
             }
         } catch (Throwable $e) {
@@ -134,18 +179,18 @@ class PatronPortal extends Component
     public function selectAssetType(string $value): void
     {
         try {
-            if ($value === 'all' || $value === '') {
+            if ($value === 'all' || trim($value) === '') {
                 $this->assetTypeFilter = 'all';
                 $this->assetTypeSearch = '';
-                $this->resetPage();
+                $this->resetPage('patronCatalogPage');
                 return;
             }
 
             $type = AssetType::find($value);
             if ($type) {
                 $this->assetTypeFilter = (string) $type->id;
-                $this->assetTypeSearch = (string) $type->name;
-                $this->resetPage();
+                $this->assetTypeSearch = Str::lower(trim((string) $type->name));
+                $this->resetPage('patronCatalogPage');
             }
         } catch (Throwable $e) {
             Log::error('Failed selecting asset type in PatronPortal: ' . $e->getMessage(), [
@@ -182,7 +227,7 @@ class PatronPortal extends Component
 
     private function likeOperator(): string
     {
-        return config('database.default') === 'pgsql' ? 'ilike' : 'like';
+        return DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
     }
 
     private function patronRelations(): array
@@ -229,8 +274,9 @@ class PatronPortal extends Component
 
             $authUser = Auth::user();
             if ($authUser?->email) {
+                $emailLower = Str::lower(trim((string) $authUser->email));
                 return $this->cachedPatron = Patron::with($relations)
-                    ->where('email', $this->likeOperator(), $authUser->email)
+                    ->whereRaw('LOWER(email) = ?', [$emailLower])
                     ->first();
             }
         } catch (Throwable $e) {
@@ -295,8 +341,8 @@ class PatronPortal extends Component
     private function getOpacCatalogsQuery()
     {
         $op = $this->likeOperator();
-        $cleanSearch = trim(strip_tags($this->search));
-        $castYearExpr = config('database.default') === 'pgsql'
+        $cleanSearch = $this->normalizeLower($this->search);
+        $castYearExpr = DB::connection()->getDriverName() === 'pgsql'
             ? 'CAST(catalogs.publication_year AS TEXT)'
             : 'CAST(catalogs.publication_year AS CHAR)';
 
@@ -326,7 +372,7 @@ class PatronPortal extends Component
                 $q->where('catalogs.asset_type_id', $this->assetTypeFilter);
             })
             ->when($cleanSearch !== '', function ($q) use ($op, $cleanSearch, $castYearExpr) {
-                $term = "%{$cleanSearch}%";
+                $term = '%' . addcslashes($cleanSearch, '%_\\') . '%';
                 $q->where(function ($sub) use ($op, $term, $castYearExpr) {
                     $sub->where('catalogs.title', $op, $term)
                         ->orWhere('catalogs.isbn_issn', $op, $term)
@@ -416,11 +462,13 @@ class PatronPortal extends Component
         try {
             $base = $this->buildPatronCirculationsBaseQuery($patronId);
             if (! $base) {
-                return new LengthAwarePaginator([], 0, 10);
+                return new LengthAwarePaginator([], 0, $this->recordPerPage, 1, [
+                    'pageName' => 'patronRecordsPage',
+                ]);
             }
 
             $op = $this->likeOperator();
-            $cleanSearch = trim(strip_tags($this->recordSearch));
+            $cleanSearch = $this->normalizeLower($this->recordSearch);
             $hasStatus = $this->hasColumnCached('circulations', 'status');
             $hasReturnedAt = $this->hasColumnCached('circulations', 'returned_at');
             $dueCol = $this->resolveDueColumn();
@@ -437,8 +485,8 @@ class PatronPortal extends Component
                 $hasReturnedAt ? 'cir.returned_at' : DB::raw('NULL as returned_at'),
                 $hasAccNum ? 'acc.accession_number' : DB::raw('NULL as accession_number'),
                 $hasCallNum ? 'acc.call_number' : DB::raw('cat.call_number as call_number'),
-                DB::raw('COALESCE(cat.title, \'Untitled Item\') as catalog_title'),
-                DB::raw('COALESCE(aut.name, \'N/A\') as author_name'),
+                DB::raw('COALESCE(cat.title, \'untitled item\') as catalog_title'),
+                DB::raw('COALESCE(aut.name, \'n/a\') as author_name'),
             ]);
 
             if ($this->recordFilter === 'returned') {
@@ -487,7 +535,7 @@ class PatronPortal extends Component
             }
 
             if ($cleanSearch !== '') {
-                $term = "%{$cleanSearch}%";
+                $term = '%' . addcslashes($cleanSearch, '%_\\') . '%';
                 $query->where(function ($searchSub) use ($op, $term, $hasAccNum, $hasCallNum) {
                     $searchSub->where('cat.title', $op, $term)
                         ->orWhere('aut.name', $op, $term);
@@ -501,10 +549,10 @@ class PatronPortal extends Component
                 });
             }
 
-            $paginator = $query->orderByDesc('cir.id')->paginate(10);
+            $paginator = $query->orderByDesc('cir.id')->paginate($this->recordPerPage, ['*'], 'patronRecordsPage');
 
             $paginator->getCollection()->transform(function ($item) use ($now) {
-                $status = strtolower((string) ($item->cir_status ?? ''));
+                $status = Str::lower(trim((string) ($item->cir_status ?? '')));
                 $isReturned = ! empty($item->returned_at) || in_array($status, ['returned', 'completed', 'checked_in'], true);
                 $isOverdue = ! $isReturned && ($status === 'overdue' || (! empty($item->due_at) && Carbon::parse($item->due_at)->lt($now)));
 
@@ -525,7 +573,9 @@ class PatronPortal extends Component
             ]);
             $this->dispatch('toast', type: 'error', message: 'Unable to load your borrowing records right now.');
 
-            return new LengthAwarePaginator([], 0, 10);
+            return new LengthAwarePaginator([], 0, $this->recordPerPage, 1, [
+                'pageName' => 'patronRecordsPage',
+            ]);
         }
     }
 
@@ -549,10 +599,10 @@ class PatronPortal extends Component
                 if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
                     $raw = $decoded;
                 } else {
-                    return $trimmed;
+                    return Str::lower($trimmed);
                 }
             } else {
-                return $trimmed;
+                return Str::lower($trimmed);
             }
         }
 
@@ -568,23 +618,23 @@ class PatronPortal extends Component
                 'full_name', 'adviser_name', 'adviser', 'teacher_name',
             ] as $key) {
                 if (! empty($raw[$key]) && is_scalar($raw[$key])) {
-                    $name = trim((string) $raw[$key]);
+                    $name = Str::lower(trim((string) $raw[$key]));
                     break;
                 }
             }
 
             if (! $name && (! empty($raw['first_name']) || ! empty($raw['last_name']))) {
-                $name = trim(implode(' ', array_filter([
+                $name = Str::lower(trim(implode(' ', array_filter([
                     $raw['first_name'] ?? null,
                     $raw['middle_name'] ?? null,
                     $raw['last_name'] ?? null,
                     $raw['suffix'] ?? null,
-                ])));
+                ]))));
             }
 
             foreach (['code', 'CODE'] as $codeKey) {
                 if (! empty($raw[$codeKey]) && is_scalar($raw[$codeKey])) {
-                    $code = trim((string) $raw[$codeKey]);
+                    $code = Str::lower(trim((string) $raw[$codeKey]));
                     break;
                 }
             }
@@ -596,7 +646,7 @@ class PatronPortal extends Component
             return $name ?: $code;
         }
 
-        return is_scalar($raw) ? trim((string) $raw) : null;
+        return is_scalar($raw) ? Str::lower(trim((string) $raw)) : null;
     }
 
     private function resolveRelationOrFallback(Patron $patron, string $relation, string $fkColumn, ?string $fallbackTable = null): string
@@ -680,21 +730,21 @@ class PatronPortal extends Component
         }
 
         $op = $this->likeOperator();
-        $typeTerm = trim($this->assetTypeSearch);
+        $typeTerm = $this->normalizeLower($this->assetTypeSearch);
 
         try {
-            $assetTypeOptions = AssetType::query()
-                ->when(
-                    $typeTerm !== '' && strtoupper($typeTerm) !== 'ALL ASSET TYPES',
-                    fn ($q) => $q->where('name', $op, "%{$typeTerm}%")
-                )
-                ->orderBy('name')
-                ->limit(100)
-                ->get();
+            $assetTypeQuery = AssetType::query();
+            if ($typeTerm !== '' && $typeTerm !== 'all asset types') {
+                $typeLikeTerm = '%' . addcslashes($typeTerm, '%_\\') . '%';
+                $assetTypeQuery->where('name', $op, $typeLikeTerm);
+            }
+            $assetTypeOptions = $assetTypeQuery->orderBy('name')->limit(100)->get();
 
             $catalogs = $this->activeTab === 'catalog'
-                ? $this->getOpacCatalogsQuery()->paginate(12)
-                : Catalog::whereRaw('1 = 0')->paginate(12);
+                ? $this->getOpacCatalogsQuery()->paginate($this->catalogPerPage, ['*'], 'patronCatalogPage')
+                : new LengthAwarePaginator([], 0, $this->catalogPerPage, 1, [
+                    'pageName' => 'patronCatalogPage',
+                ]);
 
             $circulationStats = $patron
                 ? $this->getPatronCirculationStats((int) $patron->id)
@@ -702,7 +752,9 @@ class PatronPortal extends Component
 
             $patronRecords = ($patron && $this->activeTab === 'records')
                 ? $this->getPatronRecordsPaginator((int) $patron->id)
-                : new LengthAwarePaginator([], 0, 10);
+                : new LengthAwarePaginator([], 0, $this->recordPerPage, 1, [
+                    'pageName' => 'patronRecordsPage',
+                ]);
 
             $isTeacher = false;
             $isShs = false;
@@ -713,11 +765,11 @@ class PatronPortal extends Component
             $adviserDisplay = 'N/A';
 
             if ($patron) {
-                $patronTypeName = strtoupper(trim((string) ($patron->patronType?->name ?? '')));
+                $patronTypeName = Str::upper(trim((string) ($patron->patronType?->name ?? '')));
                 $isTeacher = str_contains($patronTypeName, 'TEACHER') || str_contains($patronTypeName, 'FACULTY');
 
                 $departmentDisplay = $this->resolveRelationOrFallback($patron, 'department', 'department_id', 'departments');
-                $deptUpper = strtoupper($departmentDisplay);
+                $deptUpper = Str::upper($departmentDisplay);
                 $isShs = str_contains($deptUpper, 'SHS') || str_contains($deptUpper, 'SENIOR HIGH');
 
                 if ($isShs) {
@@ -764,10 +816,14 @@ class PatronPortal extends Component
                 'gradeLevelDisplay' => 'N/A',
                 'sectionDisplay'    => 'N/A',
                 'adviserDisplay'    => 'N/A',
-                'catalogs'          => Catalog::whereRaw('1 = 0')->paginate(12),
+                'catalogs'          => new LengthAwarePaginator([], 0, $this->catalogPerPage, 1, [
+                    'pageName' => 'patronCatalogPage',
+                ]),
                 'assetTypeOptions'  => collect(),
                 'circulationStats'  => ['borrowed' => 0, 'overdue' => 0, 'returned' => 0],
-                'patronRecords'     => new LengthAwarePaginator([], 0, 10),
+                'patronRecords'     => new LengthAwarePaginator([], 0, $this->recordPerPage, 1, [
+                    'pageName' => 'patronRecordsPage',
+                ]),
             ]);
         }
     }
