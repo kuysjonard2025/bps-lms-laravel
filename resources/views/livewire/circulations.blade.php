@@ -385,20 +385,84 @@
 
                         {{-- Right Column: Condition, Reference & Settlement --}}
                         <div class="space-y-4 text-xs">
-                            <div>
-                                <label for="return-condition" class="block font-semibold text-content-heading mb-1">
+                            {{-- Hybrid Searchable Condition Combobox --}}
+                            <div
+                                x-data="{
+                                    open: false,
+                                    query: '',
+                                    selectedValue: @entangle('returnCondition').live,
+                                    options: [
+                                        { value: 'good', label: 'Good (₱0.00)', meta: 'Available' },
+                                        { value: 'minor damaged', label: 'Minor Damaged', meta: 'Repairable • Assessment Fee' },
+                                        { value: 'severe damaged', label: 'Severe Damaged', meta: 'Unrepairable • Assessment Fee + Unit Cost' },
+                                        { value: 'lost', label: 'Lost', meta: 'Assessment Fee + Unit Cost • Dumped' }
+                                    ],
+                                    get filteredOptions() {
+                                        const term = this.query.trim().toLowerCase();
+                                        if (!term) return this.options;
+                                        return this.options.filter(o => o.label.toLowerCase().includes(term) || o.meta.toLowerCase().includes(term));
+                                    },
+                                    get currentLabel() {
+                                        const found = this.options.find(o => o.value === this.selectedValue);
+                                        return found ? found.label : 'Good (₱0.00)';
+                                    },
+                                    choose(val) {
+                                        this.selectedValue = val;
+                                        this.query = '';
+                                        this.open = false;
+                                        $wire.set('returnCondition', val);
+                                    }
+                                }"
+                                @click.outside="open = false"
+                                @keydown.escape.window="open = false"
+                                class="relative"
+                            >
+                                <label for="return-condition-combobox" class="block font-semibold text-content-heading mb-1">
                                     Return Condition <span class="text-brand-secondary">*</span>
                                 </label>
-                                <select
-                                    id="return-condition"
-                                    wire:model.live="returnCondition"
-                                    class="w-full rounded-xl border border-surface-border bg-surface-canvas py-2.5 px-3.5 text-xs text-content-heading focus:bg-surface-card focus:border-brand-primary focus:outline-none focus:ring-4 focus:ring-brand-primary/15 transition"
-                                >
-                                    <option value="good">Good (₱0.00)</option>
-                                    <option value="minor damaged">Minor Damaged (Repairable &bull; Assessment Fee)</option>
-                                    <option value="severe damaged">Severe Damaged (Unrepairable &bull; Assessment Fee + Unit Cost)</option>
-                                    <option value="lost">Lost (Assessment Fee + Unit Cost)</option>
-                                </select>
+                                <div class="relative">
+                                    <input
+                                        id="return-condition-combobox"
+                                        type="text"
+                                        :value="open ? query : currentLabel"
+                                        @focus="open = true; query = '';"
+                                        @input="open = true; query = $event.target.value;"
+                                        placeholder="Search or select condition..."
+                                        aria-expanded="open"
+                                        aria-autocomplete="list"
+                                        class="w-full rounded-xl border border-surface-border bg-surface-canvas py-2.5 pl-3.5 pr-9 text-xs font-medium text-content-heading placeholder:text-content-muted focus:bg-surface-card focus:border-brand-primary focus:outline-none focus:ring-4 focus:ring-brand-primary/15 transition"
+                                    />
+                                    <button
+                                        type="button"
+                                        @click="open = !open; if (open) { query = ''; }"
+                                        aria-label="Toggle condition list"
+                                        class="absolute inset-y-0 right-0 flex items-center pr-3 text-content-muted hover:text-content-heading cursor-pointer"
+                                    >
+                                        <x-heroicon-o-chevron-down class="h-4 w-4 transition-transform" ::class="open ? 'rotate-180 text-brand-primary' : ''" aria-hidden="true" />
+                                    </button>
+                                </div>
+
+                                <div x-show="open" x-cloak role="listbox" class="absolute z-30 mt-1 w-full rounded-xl border border-surface-border bg-surface-card shadow-lg max-h-56 overflow-y-auto py-1">
+                                    <template x-for="opt in filteredOptions" :key="opt.value">
+                                        <button
+                                            type="button"
+                                            role="option"
+                                            :aria-selected="selectedValue === opt.value"
+                                            @click="choose(opt.value)"
+                                            class="w-full px-3.5 py-2 text-left text-xs flex items-center justify-between gap-2 hover:bg-brand-tint-light transition cursor-pointer"
+                                            :class="selectedValue === opt.value ? 'bg-brand-tint-light font-semibold text-brand-primary' : 'text-content-heading'"
+                                        >
+                                            <div>
+                                                <div x-text="opt.label"></div>
+                                                <div class="text-[10px] text-content-muted" x-text="opt.meta"></div>
+                                            </div>
+                                            <x-heroicon-o-check x-show="selectedValue === opt.value" class="h-4 w-4 text-brand-primary shrink-0" aria-hidden="true" />
+                                        </button>
+                                    </template>
+                                    <div x-show="filteredOptions.length === 0" class="px-3.5 py-2.5 text-xs text-content-muted italic text-center">
+                                        No matching condition
+                                    </div>
+                                </div>
                                 @error('returnCondition') <span class="text-brand-secondary block mt-1 font-medium">{{ $message }}</span> @enderror
                             </div>
 
@@ -533,33 +597,149 @@
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2.5">
-                        <div>
-                            <label for="circulation-filter-status" class="sr-only">Filter loan status</label>
-                            <select
-                                id="circulation-filter-status"
-                                wire:model.live="filterStatus"
-                                class="rounded-xl border border-surface-border bg-surface-canvas py-2 px-3 text-xs text-content-heading focus:bg-surface-card focus:border-brand-primary focus:outline-none focus:ring-4 focus:ring-brand-primary/15 transition"
-                            >
-                                <option value="borrowed">Status: On-Loan</option>
-                                <option value="overdue">Status: Overdue</option>
-                                <option value="returned">Status: Returned</option>
-                                <option value="all">Status: All Logs</option>
-                            </select>
+                        {{-- Hybrid Searchable Status Combobox --}}
+                        <div
+                            x-data="{
+                                open: false,
+                                query: '',
+                                selectedValue: @entangle('filterStatus').live,
+                                options: [
+                                    { value: 'borrowed', label: 'Status: On-Loan' },
+                                    { value: 'overdue', label: 'Status: Overdue' },
+                                    { value: 'returned', label: 'Status: Returned' },
+                                    { value: 'all', label: 'Status: All Logs' }
+                                ],
+                                get filteredOptions() {
+                                    const term = this.query.trim().toLowerCase();
+                                    if (!term) return this.options;
+                                    return this.options.filter(o => o.label.toLowerCase().includes(term));
+                                },
+                                get currentLabel() {
+                                    const found = this.options.find(o => o.value === this.selectedValue);
+                                    return found ? found.label : 'Status: On-Loan';
+                                },
+                                choose(val) {
+                                    this.selectedValue = val;
+                                    this.query = '';
+                                    this.open = false;
+                                    $wire.set('filterStatus', val);
+                                }
+                            }"
+                            @click.outside="open = false"
+                            @keydown.escape.window="open = false"
+                            class="relative w-44"
+                        >
+                            <label for="circulation-filter-status-input" class="sr-only">Filter loan status</label>
+                            <div class="relative">
+                                <input
+                                    id="circulation-filter-status-input"
+                                    type="text"
+                                    :value="open ? query : currentLabel"
+                                    @focus="open = true; query = '';"
+                                    @input="open = true; query = $event.target.value;"
+                                    placeholder="Filter status..."
+                                    aria-expanded="open"
+                                    aria-autocomplete="list"
+                                    class="w-full rounded-xl border border-surface-border bg-surface-canvas py-2 pl-3 pr-8 text-xs font-medium text-content-heading placeholder:text-content-muted focus:bg-surface-card focus:border-brand-primary focus:outline-none focus:ring-4 focus:ring-brand-primary/15 transition"
+                                />
+                                <button
+                                    type="button"
+                                    @click="open = !open; if (open) { query = ''; }"
+                                    aria-label="Toggle status filter"
+                                    class="absolute inset-y-0 right-0 flex items-center pr-2.5 text-content-muted hover:text-content-heading cursor-pointer"
+                                >
+                                    <x-heroicon-o-chevron-down class="h-3.5 w-3.5 transition-transform" ::class="open ? 'rotate-180 text-brand-primary' : ''" aria-hidden="true" />
+                                </button>
+                            </div>
+
+                            <div x-show="open" x-cloak role="listbox" class="absolute z-30 mt-1 w-full rounded-xl border border-surface-border bg-surface-card shadow-lg py-1">
+                                <template x-for="opt in filteredOptions" :key="opt.value">
+                                    <button
+                                        type="button"
+                                        role="option"
+                                        :aria-selected="selectedValue === opt.value"
+                                        @click="choose(opt.value)"
+                                        class="w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-brand-tint-light transition cursor-pointer"
+                                        :class="selectedValue === opt.value ? 'bg-brand-tint-light font-semibold text-brand-primary' : 'text-content-heading'"
+                                    >
+                                        <span x-text="opt.label"></span>
+                                        <x-heroicon-o-check x-show="selectedValue === opt.value" class="h-3.5 w-3.5 text-brand-primary shrink-0" aria-hidden="true" />
+                                    </button>
+                                </template>
+                            </div>
                         </div>
 
-                        <div>
-                            <label for="circulation-filter-condition" class="sr-only">Filter item condition</label>
-                            <select
-                                id="circulation-filter-condition"
-                                wire:model.live="filterCondition"
-                                class="rounded-xl border border-surface-border bg-surface-canvas py-2 px-3 text-xs text-content-heading focus:bg-surface-card focus:border-brand-primary focus:outline-none focus:ring-4 focus:ring-brand-primary/15 transition"
-                            >
-                                <option value="all">Condition: All</option>
-                                <option value="good">Condition: Good</option>
-                                <option value="minor damaged">Condition: Minor Damaged</option>
-                                <option value="severe damaged">Condition: Severe Damaged</option>
-                                <option value="lost">Condition: Lost</option>
-                            </select>
+                        {{-- Hybrid Searchable Condition Combobox --}}
+                        <div
+                            x-data="{
+                                open: false,
+                                query: '',
+                                selectedValue: @entangle('filterCondition').live,
+                                options: [
+                                    { value: 'all', label: 'Condition: All' },
+                                    { value: 'good', label: 'Condition: Good' },
+                                    { value: 'minor damaged', label: 'Condition: Minor Damaged' },
+                                    { value: 'severe damaged', label: 'Condition: Severe Damaged' },
+                                    { value: 'lost', label: 'Condition: Lost' }
+                                ],
+                                get filteredOptions() {
+                                    const term = this.query.trim().toLowerCase();
+                                    if (!term) return this.options;
+                                    return this.options.filter(o => o.label.toLowerCase().includes(term));
+                                },
+                                get currentLabel() {
+                                    const found = this.options.find(o => o.value === this.selectedValue);
+                                    return found ? found.label : 'Condition: All';
+                                },
+                                choose(val) {
+                                    this.selectedValue = val;
+                                    this.query = '';
+                                    this.open = false;
+                                    $wire.set('filterCondition', val);
+                                }
+                            }"
+                            @click.outside="open = false"
+                            @keydown.escape.window="open = false"
+                            class="relative w-52"
+                        >
+                            <label for="circulation-filter-condition-input" class="sr-only">Filter item condition</label>
+                            <div class="relative">
+                                <input
+                                    id="circulation-filter-condition-input"
+                                    type="text"
+                                    :value="open ? query : currentLabel"
+                                    @focus="open = true; query = '';"
+                                    @input="open = true; query = $event.target.value;"
+                                    placeholder="Filter condition..."
+                                    aria-expanded="open"
+                                    aria-autocomplete="list"
+                                    class="w-full rounded-xl border border-surface-border bg-surface-canvas py-2 pl-3 pr-8 text-xs font-medium text-content-heading placeholder:text-content-muted focus:bg-surface-card focus:border-brand-primary focus:outline-none focus:ring-4 focus:ring-brand-primary/15 transition"
+                                />
+                                <button
+                                    type="button"
+                                    @click="open = !open; if (open) { query = ''; }"
+                                    aria-label="Toggle condition filter"
+                                    class="absolute inset-y-0 right-0 flex items-center pr-2.5 text-content-muted hover:text-content-heading cursor-pointer"
+                                >
+                                    <x-heroicon-o-chevron-down class="h-3.5 w-3.5 transition-transform" ::class="open ? 'rotate-180 text-brand-primary' : ''" aria-hidden="true" />
+                                </button>
+                            </div>
+
+                            <div x-show="open" x-cloak role="listbox" class="absolute z-30 mt-1 w-full rounded-xl border border-surface-border bg-surface-card shadow-lg py-1">
+                                <template x-for="opt in filteredOptions" :key="opt.value">
+                                    <button
+                                        type="button"
+                                        role="option"
+                                        :aria-selected="selectedValue === opt.value"
+                                        @click="choose(opt.value)"
+                                        class="w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-brand-tint-light transition cursor-pointer"
+                                        :class="selectedValue === opt.value ? 'bg-brand-tint-light font-semibold text-brand-primary' : 'text-content-heading'"
+                                    >
+                                        <span x-text="opt.label"></span>
+                                        <x-heroicon-o-check x-show="selectedValue === opt.value" class="h-3.5 w-3.5 text-brand-primary shrink-0" aria-hidden="true" />
+                                    </button>
+                                </template>
+                            </div>
                         </div>
 
                         @if ($filterStatus !== 'borrowed' || $filterCondition !== 'all' || $search !== '')

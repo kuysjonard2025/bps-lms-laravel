@@ -1,6 +1,9 @@
 {{-- resources/views/livewire/acquisitions.blade.php --}}
 @php
     use Illuminate\Support\Str;
+    $isDonation = Str::lower((string) $delivery_type) === 'donation';
+    $partyLabel = $isDonation ? 'Donor' : 'Supplier';
+    $unitCostLocked = (bool) $acquisitionIdBeingEdited || $isDonation;
 @endphp
 
 <div class="space-y-4">
@@ -8,7 +11,7 @@
     <section aria-label="Acquisitions header" class="bg-surface-card p-4 sm:p-5 rounded-2xl border border-surface-border shadow-2xs flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div>
             <h2 class="text-base sm:text-lg font-bold text-content-heading tracking-tight">Acquisitions</h2>
-            <p class="text-xs text-content-body mt-0.5">Manage purchase orders, multi-item invoices, pending shipments, and receiving records.</p>
+            <p class="text-xs text-content-body mt-0.5">Manage purchase orders, donations, multi-item invoices, pending shipments, and receiving records.</p>
         </div>
 
         <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto">
@@ -19,7 +22,7 @@
                     id="acq-search"
                     wire:model.live.debounce.300ms="search"
                     type="text"
-                    placeholder="Search ACQ #, Txn #, Status, Catalog, Vendor..."
+                    placeholder="Search ACQ #, Txn #, Status, Catalog, Supplier/Donor..."
                     class="w-full pl-9 pr-8 py-2 text-xs bg-surface-canvas text-content-heading placeholder:text-content-muted border border-surface-border rounded-xl focus:bg-surface-card focus:ring-4 focus:ring-brand-primary/15 focus:border-brand-primary outline-none transition"
                 >
                 <x-heroicon-o-magnifying-glass class="w-4 h-4 text-content-muted absolute left-3 top-2.5 pointer-events-none" aria-hidden="true" />
@@ -93,7 +96,7 @@
                     <th scope="col" class="px-4 py-3 whitespace-nowrap">Title</th>
                     <th scope="col" class="px-4 py-3 whitespace-nowrap">Author</th>
                     <th scope="col" class="px-3 py-3 whitespace-nowrap">Asset Type</th>
-                    <th scope="col" class="px-4 py-3 whitespace-nowrap">Vendor</th>
+                    <th scope="col" class="px-4 py-3 whitespace-nowrap">Supplier / Donor</th>
                     <th scope="col" class="px-2 py-3 text-center whitespace-nowrap">Ordered</th>
                     <th scope="col" class="px-2 py-3 text-center whitespace-nowrap">Received</th>
                     <th scope="col" class="px-3 py-3 text-right whitespace-nowrap">Unit Cost</th>
@@ -338,15 +341,15 @@
                         </div>
                     </div>
 
-                    {{-- Vendor Selection (Read-only when editing) --}}
+                    {{-- Supplier / Donor Selection (Read-only when editing) --}}
                     <div>
                         <span class="block text-xs font-semibold text-content-heading mb-1">
-                            Vendor <span class="text-brand-secondary">*</span>
+                            {{ $partyLabel }} <span class="text-brand-secondary">*</span>
                         </span>
                         @if ($acquisitionIdBeingEdited)
                             <input
                                 type="text"
-                                aria-label="Selected Vendor"
+                                aria-label="Selected {{ $partyLabel }}"
                                 disabled
                                 readonly
                                 value="{{ $this->selectedVendor?->company_name ? Str::title($this->selectedVendor->company_name) : 'N/A' }}"
@@ -354,10 +357,12 @@
                             >
                         @else
                             <div
+                                wire:key="party-selector-{{ $delivery_type }}"
                                 x-data="{
                                     open: false,
                                     search: '',
                                     selectedId: @entangle('vendor_id'),
+                                    partyLabel: @js($partyLabel),
                                     vendors: @js($vendors->map(fn($v) => ['id' => $v->id, 'name' => Str::title((string) $v->company_name)])),
                                     get filteredVendors() {
                                         if (this.search.trim() === '') return this.vendors;
@@ -366,7 +371,7 @@
                                     },
                                     get selectedName() {
                                         const found = this.vendors.find(v => String(v.id) === String(this.selectedId));
-                                        return found ? found.name : 'Select Vendor';
+                                        return found ? found.name : ('Select ' + this.partyLabel);
                                     }
                                 }"
                                 @click.outside="open = false"
@@ -387,7 +392,7 @@
                                             x-ref="vendorSearch"
                                             x-model="search"
                                             type="text"
-                                            placeholder="Type to search vendor..."
+                                            :placeholder="'Type to search ' + partyLabel.toLowerCase() + '...'"
                                             class="w-full text-xs px-2.5 py-1.5 bg-surface-canvas text-content-heading placeholder:text-content-muted border border-surface-border rounded-lg outline-none focus:bg-surface-card focus:border-brand-primary"
                                             @click.stop
                                         >
@@ -403,7 +408,7 @@
                                                 <x-heroicon-o-check x-show="String(selectedId) === String(vendor.id)" class="w-4 h-4 text-brand-primary shrink-0" aria-hidden="true" />
                                             </li>
                                         </template>
-                                        <li x-show="filteredVendors.length === 0" class="px-3 py-2 text-xs text-content-muted text-center italic">No vendors found</li>
+                                        <li x-show="filteredVendors.length === 0" class="px-3 py-2 text-xs text-content-muted text-center italic" x-text="'No ' + partyLabel.toLowerCase() + 's found'"></li>
                                     </ul>
                                 </div>
                             </div>
@@ -578,19 +583,29 @@
                             @error('quantity_received') <span class="text-[11px] text-brand-secondary mt-0.5 block font-medium">{{ $message }}</span> @enderror
                         </div>
 
-                        {{-- Unit Cost (Read-Only when editing) --}}
+                        {{-- Unit Cost (Disabled & 0 for Donation; Read-Only when editing) --}}
                         <div>
                             <label for="acq_unit_cost" class="block text-xs font-semibold text-content-heading mb-1">
                                 Unit Cost <span class="text-brand-secondary">*</span>
+                                @if($isDonation)
+                                    <span class="text-content-muted font-normal">(0 for Donation)</span>
+                                @endif
                             </label>
                             <input
                                 id="acq_unit_cost"
                                 type="number"
                                 step="0.01"
                                 min="0"
-                                wire:model.live.debounce.300ms="unit_cost"
-                                @if($acquisitionIdBeingEdited) disabled readonly @endif
-                                class="w-full text-xs font-mono rounded-xl border border-surface-border p-2 shadow-2xs outline-none transition @if($acquisitionIdBeingEdited) bg-surface-canvas text-content-muted cursor-not-allowed @else bg-surface-canvas text-content-heading focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 @endif"
+                                @if($isDonation)
+                                    value="0"
+                                    @disabled(true)
+                                    @readonly(true)
+                                @else
+                                    wire:model.live.debounce.300ms="unit_cost"
+                                    @disabled($acquisitionIdBeingEdited)
+                                    @readonly($acquisitionIdBeingEdited)
+                                @endif
+                                class="w-full text-xs font-mono rounded-xl border border-surface-border p-2 shadow-2xs outline-none transition @if($unitCostLocked) bg-surface-canvas text-content-muted cursor-not-allowed @else bg-surface-canvas text-content-heading focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 @endif"
                                 placeholder="0.00"
                             >
                             @error('unit_cost') <span class="text-[11px] text-brand-secondary mt-0.5 block font-medium">{{ $message }}</span> @enderror

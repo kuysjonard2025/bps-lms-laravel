@@ -16,6 +16,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
@@ -95,6 +96,50 @@ class Acquisitions extends Component
         return $clean === '' ? null : Str::lower($clean);
     }
 
+    private function vendorRoleColumn(): ?string
+    {
+        foreach (['type', 'category', 'vendor_type', 'partner_type', 'role'] as $col) {
+            if (Schema::hasColumn('vendors', $col)) {
+                return $col;
+            }
+        }
+
+        return null;
+    }
+
+    private function applyDeliveryTypeFilterToVendors(Builder $query, string $deliveryType): Builder
+    {
+        $roleCol = $this->vendorRoleColumn();
+        $op = $this->likeOperator();
+
+        if ($roleCol !== null) {
+            $targets = $deliveryType === 'donation'
+                ? ['donor', 'donors', 'donation', 'donations']
+                : ['supplier', 'suppliers', 'vendor', 'vendors', 'purchase', 'purchases'];
+
+            return $query->where(function ($q) use ($roleCol, $op, $targets) {
+                foreach ($targets as $idx => $term) {
+                    $method = $idx === 0 ? 'where' : 'orWhere';
+                    $q->{$method}($roleCol, $op, '%' . $term . '%');
+                }
+            });
+        }
+
+        if ($deliveryType === 'donation') {
+            return $query->where(function ($q) use ($op) {
+                $q->where('company_name', $op, '%donor%')
+                    ->orWhere('company_name', $op, '%donation%')
+                    ->orWhere('company_name', $op, '%foundation%')
+                    ->orWhere('company_name', $op, '%benefactor%');
+            });
+        }
+
+        return $query->where(function ($q) use ($op) {
+            $q->where('company_name', 'not like', '%donor%')
+                ->where('company_name', 'not like', '%donation%');
+        });
+    }
+
     private function validationRules(): array
     {
         return [
@@ -159,7 +204,7 @@ class Acquisitions extends Component
             'transaction_number' => 'Transaction / Invoice #',
             'delivery_type'      => 'Delivery Type',
             'status'             => 'Fulfillment Status',
-            'vendor_id'          => 'Vendor',
+            'vendor_id'          => $this->delivery_type === 'donation' ? 'Donor' : 'Supplier',
             'catalog_id'         => 'Catalog Item',
             'quantity_ordered'   => 'Quantity Ordered',
             'quantity_received'  => 'Quantity Received',
@@ -192,18 +237,38 @@ class Acquisitions extends Component
             return;
         }
 
-        if ($value === 'donation') {
+        $normalizedType = $this->normalizeLower((string) $value) ?? 'purchase';
+        $this->delivery_type = $normalizedType;
+        $this->vendor_id = null;
+
+        if ($normalizedType === 'donation') {
             $this->unit_cost = 0.0;
-            $this->status = 'delivered';
-            $this->quantity_received = (int) $this->quantity_ordered;
-            $this->received_date = $this->received_date ?? now()->format('Y-m-d');
         }
+    }
+
+    public function updatedUnitCost($value): void
+    {
+        if ($this->normalizeLower($this->delivery_type) === 'donation') {
+            $this->unit_cost = 0.0;
+
+            return;
+        }
+
+        $this->unit_cost = ($value === '' || $value === null) ? null : (float) $value;
     }
 
     public function updatedQuantityOrdered($value): void
     {
-        if ($this->delivery_type === 'donation') {
-            $this->quantity_received = (int) $value;
+        $ordered = max(1, (int) $value);
+        $received = (int) $this->quantity_received;
+
+        if ($received === 0) {
+            $this->status = 'pending';
+        } elseif ($received < $ordered) {
+            $this->status = 'partial';
+        } else {
+            $this->status = 'delivered';
+            $this->received_date = $this->received_date ?? now()->format('Y-m-d');
         }
     }
 
@@ -251,22 +316,37 @@ class Acquisitions extends Component
     public function vendors()
     {
         try {
-            return Vendor::orderBy('company_name')
-                ->get([
-                    'id',
-                    'company_name',
-                    'contact_first_name',
-                    'contact_middle_name',
-                    'contact_last_name',
-                    'contact_email',
-                    'contact_number',
-                    'company_address',
-                ])
-                ->map(function ($vendor) {
-                    $vendor->company_name = mb_convert_encoding((string) $vendor->company_name, 'UTF-8', 'UTF-8');
+            $deliveryType = $this->normalizeLower($this->delivery_type) ?? 'purchase';
+            $columns = [
+                'id',
+                'company_name',
+                'contact_first_name',
+                'contact_middle_name',
+                'contact_last_name',
+                'contact_email',
+                'contact_number',
+                'company_address',
+            ];
 
-                    return $vendor;
-                });
+            $roleCol = $this->vendorRoleColumn();
+            if ($roleCol !== null && ! in_array($roleCol, $columns, true)) {
+                $columns[] = $roleCol;
+            }
+
+            $query = $this->applyDeliveryTypeFilterToVendors(Vendor::query(), $deliveryType)
+                ->orderBy('company_name');
+
+            $results = $query->get($columns);
+
+            if ($results->isEmpty() && $roleCol === null) {
+                $results = Vendor::query()->orderBy('company_name')->get($columns);
+            }
+
+            return $results->map(function ($vendor) {
+                $vendor->company_name = mb_convert_encoding((string) $vendor->company_name, 'UTF-8', 'UTF-8');
+
+                return $vendor;
+            });
         } catch (Throwable $e) {
             Log::error('Error loading vendors for acquisitions: ' . $e->getMessage());
 
@@ -296,6 +376,10 @@ class Acquisitions extends Component
     #[Computed]
     public function calculatedTotalCost(): float
     {
+        if ($this->normalizeLower($this->delivery_type) === 'donation') {
+            return 0.0;
+        }
+
         $qty = (int) ($this->quantity_ordered ?? 0);
         $cost = (float) ($this->unit_cost ?? 0);
 
@@ -347,6 +431,7 @@ class Acquisitions extends Component
             $this->quantity_ordered = 1;
             $this->quantity_received = 0;
             $this->received_date = null;
+            $this->unit_cost = $this->delivery_type === 'donation' ? 0.0 : (float) $existing->unit_cost;
 
             $this->acquisition_number = $this->generateAcquisitionNumber();
             $this->showModal = true;
@@ -414,7 +499,7 @@ class Acquisitions extends Component
             $this->catalog_id = $acq->catalog_id;
             $this->quantity_ordered = (int) $acq->quantity_ordered;
             $this->quantity_received = (int) $acq->quantity_received;
-            $this->unit_cost = (float) $acq->unit_cost;
+            $this->unit_cost = $this->delivery_type === 'donation' ? 0.0 : (float) $acq->unit_cost;
             $this->delivery_date = $acq->delivery_date ? $acq->delivery_date->format('Y-m-d') : null;
             $this->received_date = $acq->received_date ? $acq->received_date->format('Y-m-d') : null;
             $this->remarks = $acq->remarks ? $this->normalizeLower((string) $acq->remarks) : null;
@@ -434,6 +519,10 @@ class Acquisitions extends Component
         $this->delivery_type = $this->normalizeLower($this->delivery_type) ?? 'purchase';
         $this->status = $this->normalizeLower($this->status) ?? 'pending';
 
+        if ($this->delivery_type === 'donation') {
+            $this->unit_cost = 0.0;
+        }
+
         $validated = $this->validate(
             $this->validationRules(),
             $this->validationMessages(),
@@ -446,13 +535,10 @@ class Acquisitions extends Component
         $validated['remarks'] = $this->normalizeLower($validated['remarks'] ?? null);
 
         if ($validated['delivery_type'] === 'donation') {
-            $validated['status'] = 'delivered';
-            $validated['quantity_received'] = (int) $validated['quantity_ordered'];
-            $validated['received_date'] = $validated['received_date'] ?? now()->format('Y-m-d');
-            if (! $isEditing) {
-                $validated['unit_cost'] = 0.0;
-            }
-        } elseif ((int) $validated['quantity_received'] === 0) {
+            $validated['unit_cost'] = 0.0;
+        }
+
+        if ((int) $validated['quantity_received'] === 0) {
             $validated['status'] = 'pending';
             $validated['received_date'] = null;
         } elseif ((int) $validated['quantity_received'] < (int) $validated['quantity_ordered']) {
@@ -473,14 +559,20 @@ class Acquisitions extends Component
                             ->lockForUpdate()
                             ->firstOrFail();
 
-                        $acq->update([
+                        $updatePayload = [
                             'quantity_ordered'  => (int) $validated['quantity_ordered'],
                             'quantity_received' => (int) $validated['quantity_received'],
                             'status'            => $validated['status'],
                             'delivery_date'     => $validated['delivery_date'],
                             'received_date'     => $validated['received_date'],
                             'remarks'           => $validated['remarks'],
-                        ]);
+                        ];
+
+                        if ($validated['delivery_type'] === 'donation') {
+                            $updatePayload['unit_cost'] = 0.0;
+                        }
+
+                        $acq->update($updatePayload);
                     } else {
                         $exists = Acquisition::where('transaction_number', $validated['transaction_number'])
                             ->where('catalog_id', $this->catalog_id)
@@ -490,7 +582,7 @@ class Acquisitions extends Component
 
                         if ($exists) {
                             throw ValidationException::withMessages([
-                                'catalog_id' => 'This catalog item is already included under this invoice/transaction number for this vendor.',
+                                'catalog_id' => 'This catalog item is already included under this invoice/transaction number for this record.',
                             ]);
                         }
 
@@ -575,6 +667,7 @@ class Acquisitions extends Component
             $this->status = $savedStatus;
             $this->delivery_date = $savedDeliveryDate;
             $this->received_date = $savedDate;
+            $this->unit_cost = $savedDeliveryType === 'donation' ? 0.0 : null;
             $this->acquisition_number = $this->generateAcquisitionNumber();
             $this->showModal = true;
 

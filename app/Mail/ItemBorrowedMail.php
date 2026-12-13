@@ -1,4 +1,4 @@
-<?php
+<?php // app/Mail/ItemBorrowedMail.php
 
 namespace App\Mail;
 
@@ -17,20 +17,28 @@ class ItemBorrowedMail extends Mailable
 
     public function __construct(Circulation $circulation)
     {
-        $this->circulation = $circulation;
+        $this->circulation = $circulation->loadMissing([
+            'patron.patronType',
+            'accession.catalog',
+            'user',
+        ]);
     }
 
     public function envelope(): Envelope
     {
+        $accessionNo = strtoupper((string) ($this->circulation->accession?->accession_number ?? ''));
+
         return new Envelope(
-            subject: 'Library Book Borrowed Successfully',
+            subject: $accessionNo !== ''
+                ? "Library Item Borrowed ({$accessionNo})"
+                : 'Library Item Borrowed Successfully',
         );
     }
 
     public function content(): Content
     {
         return new Content(
-            markdown: 'emails.circulations.borrowed', // points to resources/views/emails/circulations/borrowed.blade.php
+            markdown: 'emails.circulations.borrowed',
         );
     }
 }

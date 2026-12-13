@@ -32,7 +32,7 @@ use Throwable;
 
 class Circulations extends Component
 {
-    use WithPagination, SanitizesInputs;
+    use SanitizesInputs, WithPagination;
 
     public string $activeMode = 'checkout'; // 'checkout', 'checkin', 'active_loans'
     public int $perPage = 10;
@@ -629,9 +629,24 @@ class Circulations extends Component
                 return;
             }
 
-            if ($patron->email && $circulationRecord) {
+            $currentUserEmail = $this->normalizeLower(Auth::user()?->email ?? '', 100);
+            $patronEmail = $this->normalizeLower($patron->email ?? '', 100);
+
+            if ($circulationRecord && ($currentUserEmail !== '' || $patronEmail !== '')) {
                 try {
-                    Mail::to($patron->email)->send(new ItemBorrowedMail($circulationRecord));
+                    $circulationRecord->loadMissing(['patron.patronType', 'accession.catalog', 'user']);
+
+                    if ($currentUserEmail !== '') {
+                        $mailer = Mail::to($currentUserEmail);
+
+                        if ($patronEmail !== '' && $patronEmail !== $currentUserEmail) {
+                            $mailer->cc($patronEmail);
+                        }
+
+                        $mailer->send(new ItemBorrowedMail($circulationRecord));
+                    } else {
+                        Mail::to($patronEmail)->send(new ItemBorrowedMail($circulationRecord));
+                    }
                 } catch (Throwable $mailException) {
                     Log::error('Failed to send borrowed item email: ' . $mailException->getMessage());
                 }

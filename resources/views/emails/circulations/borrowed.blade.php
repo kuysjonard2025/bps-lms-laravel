@@ -1,16 +1,49 @@
+{{-- resources/views/emails/circulations/borrowed.blade.php --}}
+@php
+    use Illuminate\Support\Carbon;
+    use Illuminate\Support\Str;
+
+    $patron = $circulation->patron;
+    $middleInitial = $patron?->middle_name ? mb_substr(trim((string) $patron->middle_name), 0, 1) . '.' : '';
+    $patronFullName = $patron
+        ? Str::title(trim("{$patron->first_name} {$middleInitial} {$patron->last_name}")) . ($patron->suffix ? ' ' . Str::upper(trim((string) $patron->suffix)) : '')
+        : 'Patron';
+
+    $processor = $circulation->user ?? auth()->user();
+    $processorName = $processor
+        ? (method_exists($processor, 'getFullNameAttribute') && filled($processor->getFullNameAttribute())
+            ? Str::title((string) $processor->getFullNameAttribute())
+            : Str::title(trim(($processor->first_name ?? '') . ' ' . ($processor->last_name ?? ''))) ?: 'System User')
+        : 'System User';
+
+    $processorRole = filled($processor?->role ?? null)
+        ? Str::title(str_replace(['-', '_'], ' ', (string) $processor->role))
+        : 'System';
+
+    $borrowedDate = $circulation->borrowed_at
+        ? Carbon::parse($circulation->borrowed_at)->format('M d, Y')
+        : 'N/A';
+
+    $dueDate = $circulation->due_at
+        ? Carbon::parse($circulation->due_at)->format('M d, Y')
+        : 'N/A';
+@endphp
+
 <x-mail::message>
-# Hello {{ ucwords($circulation->patron->first_name) }},
+# Item Checkout Confirmation
 
-You have successfully borrowed an item from the library. Here are your loan details:
+A library item has been successfully issued to **{{ $patronFullName }}**. Here are the loan details:
 
-- **Accession Number:** {{ strtoupper($circulation->accession->accession_number ?? 'N/A') }}
-- **Book Title:** {{ ucwords($circulation->accession->catalog->title ?? 'N/A') }}
-- **Borrowed Date:** {{ $circulation->borrowed_at->format('M d, Y') }}
-- **Due Date:** {{ \Carbon\Carbon::parse($circulation->due_at)->format('M d, Y') }}
-- **Processed By:** {{ auth()->user()->getFullNameAttribute() ?? 'System User' }}
-- **Role:** {{ ucwords(auth()->user()->role) ?? 'System' }}
+- **Patron Name:** {{ $patronFullName }}
+- **ID Number:** {{ $patron?->school_id ? Str::upper((string) $patron->school_id) : 'N/A' }}
+- **Accession Number:** {{ $circulation->accession?->accession_number ? Str::upper((string) $circulation->accession->accession_number) : 'N/A' }}
+- **Book Title:** {{ $circulation->accession?->catalog?->title ? Str::title((string) $circulation->accession->catalog->title) : 'N/A' }}
+- **Borrowed Date:** {{ $borrowedDate }}
+- **Due Date:** {{ $dueDate }}
+- **Processed By:** {{ $processorName }}
+- **Role:** {{ $processorRole }}
 
-Please make sure to return the item on or before the due date to avoid penalties.
+Please make sure the item is returned on or before the due date to avoid penalties.
 
 Thanks,<br>
 {{ config('app.name') }}
