@@ -43,7 +43,7 @@ class Acquisitions extends Component
     public ?int $catalog_id = null;
     public int $quantity_ordered = 1;
     public int $quantity_received = 0;
-    public ?float $unit_cost = null;
+    public ?float $unit_cost = 50.0;
     public ?string $delivery_date = null;
     public ?string $received_date = null;
     public ?string $remarks = null;
@@ -140,8 +140,12 @@ class Acquisitions extends Component
         });
     }
 
-    private function validationRules(): array
+    private function validationRules(string $deliveryType = 'purchase'): array
     {
+        $unitCostRules = $deliveryType === 'donation'
+            ? ['required', 'numeric', 'min:0', 'max:99999999.99']
+            : ['required', 'numeric', 'min:50', 'max:99999999.99'];
+
         return [
             'transaction_number' => ['required', 'string', 'min:1', 'max:50'],
             'delivery_type'      => ['required', 'string', 'in:purchase,donation'],
@@ -178,7 +182,7 @@ class Acquisitions extends Component
                     }
                 },
             ],
-            'unit_cost'          => ['required', 'numeric', 'min:0', 'max:99999999.99'],
+            'unit_cost'          => $unitCostRules,
             'delivery_date'      => ['required', 'date', 'after_or_equal:today', 'before_or_equal:' . now()->addMonths(2)->format('Y-m-d')],
             'received_date'      => ['nullable', 'date', 'before_or_equal:today', 'required_if:status,delivered,partial'],
             'remarks'            => ['nullable', 'string'],
@@ -191,6 +195,7 @@ class Acquisitions extends Component
             'transaction_number.max'        => 'Transaction number must not exceed 50 characters.',
             'delivery_type.in'              => 'Selected delivery type must be either purchase or donation.',
             'quantity_received.lte'         => 'Received quantity cannot exceed ordered quantity.',
+            'unit_cost.min'                 => 'Unit cost for a purchase must be at least ₱50.00.',
             'delivery_date.required'        => 'Expected delivery date is required.',
             'delivery_date.after_or_equal'  => 'The expected delivery date must be today or a future date.',
             'delivery_date.before_or_equal' => 'The expected delivery date cannot be more than 2 months from today.',
@@ -243,6 +248,8 @@ class Acquisitions extends Component
 
         if ($normalizedType === 'donation') {
             $this->unit_cost = 0.0;
+        } elseif ($this->unit_cost === null || (float) $this->unit_cost < 50.0) {
+            $this->unit_cost = 50.0;
         }
     }
 
@@ -401,6 +408,7 @@ class Acquisitions extends Component
             $this->status = 'pending';
             $this->quantity_ordered = 1;
             $this->quantity_received = 0;
+            $this->unit_cost = 50.0;
             $this->delivery_date = now()->format('Y-m-d');
             $this->received_date = null;
             $this->showModal = true;
@@ -431,7 +439,9 @@ class Acquisitions extends Component
             $this->quantity_ordered = 1;
             $this->quantity_received = 0;
             $this->received_date = null;
-            $this->unit_cost = $this->delivery_type === 'donation' ? 0.0 : (float) $existing->unit_cost;
+            $this->unit_cost = $this->delivery_type === 'donation'
+                ? 0.0
+                : max(50.0, (float) $existing->unit_cost);
 
             $this->acquisition_number = $this->generateAcquisitionNumber();
             $this->showModal = true;
@@ -524,7 +534,7 @@ class Acquisitions extends Component
         }
 
         $validated = $this->validate(
-            $this->validationRules(),
+            $this->validationRules($this->delivery_type),
             $this->validationMessages(),
             $this->validationAttributes()
         );
@@ -536,6 +546,8 @@ class Acquisitions extends Component
 
         if ($validated['delivery_type'] === 'donation') {
             $validated['unit_cost'] = 0.0;
+        } else {
+            $validated['unit_cost'] = round((float) $validated['unit_cost'], 2);
         }
 
         if ((int) $validated['quantity_received'] === 0) {
@@ -667,7 +679,7 @@ class Acquisitions extends Component
             $this->status = $savedStatus;
             $this->delivery_date = $savedDeliveryDate;
             $this->received_date = $savedDate;
-            $this->unit_cost = $savedDeliveryType === 'donation' ? 0.0 : null;
+            $this->unit_cost = $savedDeliveryType === 'donation' ? 0.0 : 50.0;
             $this->acquisition_number = $this->generateAcquisitionNumber();
             $this->showModal = true;
 
@@ -768,6 +780,7 @@ class Acquisitions extends Component
         ]);
         $this->quantity_ordered = 1;
         $this->quantity_received = 0;
+        $this->unit_cost = 50.0;
         $this->delivery_type = 'purchase';
         $this->status = 'pending';
     }

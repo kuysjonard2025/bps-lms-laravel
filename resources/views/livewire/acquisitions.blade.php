@@ -583,19 +583,21 @@
                             @error('quantity_received') <span class="text-[11px] text-brand-secondary mt-0.5 block font-medium">{{ $message }}</span> @enderror
                         </div>
 
-                        {{-- Unit Cost (Disabled & 0 for Donation; Read-Only when editing) --}}
+                        {{-- Unit Cost (0 for Donation; Min 50.00 for Purchase; Read-Only when editing) --}}
                         <div>
                             <label for="acq_unit_cost" class="block text-xs font-semibold text-content-heading mb-1">
                                 Unit Cost <span class="text-brand-secondary">*</span>
                                 @if($isDonation)
                                     <span class="text-content-muted font-normal">(0 for Donation)</span>
+                                @else
+                                    <span class="text-content-muted font-normal">(Min ₱50.00)</span>
                                 @endif
                             </label>
                             <input
                                 id="acq_unit_cost"
                                 type="number"
                                 step="0.01"
-                                min="0"
+                                min="{{ $isDonation ? '0' : '50' }}"
                                 @if($isDonation)
                                     value="0"
                                     @disabled(true)
@@ -606,7 +608,7 @@
                                     @readonly($acquisitionIdBeingEdited)
                                 @endif
                                 class="w-full text-xs font-mono rounded-xl border border-surface-border p-2 shadow-2xs outline-none transition @if($unitCostLocked) bg-surface-canvas text-content-muted cursor-not-allowed @else bg-surface-canvas text-content-heading focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 @endif"
-                                placeholder="0.00"
+                                placeholder="{{ $isDonation ? '0.00' : '50.00' }}"
                             >
                             @error('unit_cost') <span class="text-[11px] text-brand-secondary mt-0.5 block font-medium">{{ $message }}</span> @enderror
                         </div>
