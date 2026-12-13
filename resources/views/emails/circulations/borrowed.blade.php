@@ -10,14 +10,24 @@
         : 'Patron';
 
     $processor = $circulation->user ?? auth()->user();
-    $processorName = $processor
-        ? (method_exists($processor, 'getFullNameAttribute') && filled($processor->getFullNameAttribute())
-            ? Str::title((string) $processor->getFullNameAttribute())
-            : Str::title(trim(($processor->first_name ?? '') . ' ' . ($processor->last_name ?? ''))) ?: 'System User')
-        : 'System User';
+    $processorName = 'System User';
 
-    $processorRole = filled($processor?->role ?? null)
-        ? Str::title(str_replace(['-', '_'], ' ', (string) $processor->role))
+    if ($processor) {
+        if (method_exists($processor, 'getFullNameAttribute') && filled($processor->getFullNameAttribute())) {
+            $processorName = Str::title((string) $processor->getFullNameAttribute());
+        } else {
+            $fallbackName = Str::title(trim(($processor->first_name ?? '') . ' ' . ($processor->last_name ?? '')));
+            $processorName = $fallbackName !== '' ? $fallbackName : 'System User';
+        }
+    }
+
+    $rawRole = $processor?->role ?? null;
+    if (! filled($rawRole) && $processor && method_exists($processor, 'getRoleNames')) {
+        $rawRole = $processor->getRoleNames()->first();
+    }
+
+    $processorRole = filled($rawRole)
+        ? Str::title(str_replace(['-', '_'], ' ', (string) $rawRole))
         : 'System';
 
     $borrowedDate = $circulation->borrowed_at

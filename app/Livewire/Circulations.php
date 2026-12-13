@@ -566,6 +566,12 @@ class Circulations extends Component
             $errorMessage = null;
 
             DB::transaction(function () use ($patron, $previewAccession, $isStudent, &$loanDays, &$circulationRecord, &$errorMessage): void {
+                // Lock patron and accession rows first; never combine lockForUpdate() with COUNT(*) in PostgreSQL
+                Patron::query()
+                    ->where('id', $patron->id)
+                    ->lockForUpdate()
+                    ->first();
+
                 $lockedAccession = Accession::query()
                     ->where('id', $previewAccession->id)
                     ->lockForUpdate()
@@ -593,8 +599,9 @@ class Circulations extends Component
 
                     $activeBorrowCount = Circulation::query()
                         ->where('patron_id', $patron->id)
-                        ->where('status', 'borrowed')
+                        ->where('status', Str::lower('borrowed'))
                         ->lockForUpdate()
+                        ->get()
                         ->count();
 
                     if ($activeBorrowCount >= $maxBorrowLimit) {
@@ -616,11 +623,11 @@ class Circulations extends Component
                     'fine_amount'    => 0.00,
                     'is_paid'        => true,
                     'receipt_number' => null,
-                    'status'         => 'borrowed',
-                    'condition'      => 'good',
+                    'status'         => Str::lower('borrowed'),
+                    'condition'      => Str::lower('good'),
                 ]);
 
-                $lockedAccession->update(['status' => 'on loan']);
+                $lockedAccession->update(['status' => Str::lower('on loan')]);
             });
 
             if ($errorMessage) {
@@ -819,17 +826,17 @@ class Circulations extends Component
                 $isLostCondition = in_array($this->returnCondition, ['severe damaged', 'lost'], true)
                     || ($this->exceededLostThreshold && ! $isMinorDamage && $this->returnCondition === 'good');
 
-                $loanStatus = 'returned';
-                $loanCondition = $this->returnCondition;
-                $accessionStatus = 'available';
+                $loanStatus = Str::lower('returned');
+                $loanCondition = Str::lower($this->returnCondition);
+                $accessionStatus = Str::lower('available');
 
                 if ($isLostCondition) {
-                    $loanStatus = 'lost';
-                    $loanCondition = 'lost';
-                    $accessionStatus = 'dumped';
+                    $loanStatus = Str::lower('lost');
+                    $loanCondition = Str::lower('lost');
+                    $accessionStatus = Str::lower('dumped');
                 } elseif ($isMinorDamage) {
-                    $loanStatus = 'returned';
-                    $accessionStatus = 'under maintenance';
+                    $loanStatus = Str::lower('returned');
+                    $accessionStatus = Str::lower('under maintenance');
                 }
 
                 $receipt = $this->normalizeLower($this->checkinReceiptNumber, 50);
@@ -892,10 +899,10 @@ class Circulations extends Component
 
                 $loan->update([
                     'returned_at' => now(),
-                    'status'      => 'returned',
+                    'status'      => Str::lower('returned'),
                 ]);
 
-                $accession?->update(['status' => 'available']);
+                $accession?->update(['status' => Str::lower('available')]);
                 $checkedIn = true;
             });
 
