@@ -1,19 +1,18 @@
-{{-- resources/views/livewire/patron-portal.blade.php --}}
 @php
     use Illuminate\Support\Str;
 @endphp
 
-<div class="min-h-screen bg-surface-canvas text-content-heading p-4 sm:p-6 lg:p-8 space-y-6">
+<div class="min-h-screen bg-surface-canvas text-content-heading p-3 sm:p-6 lg:p-8 space-y-6">
     <div class="max-w-7xl mx-auto space-y-6">
         <!-- Header & Active Patron / Guest Card -->
-        <div class="bg-surface-card border border-surface-border rounded-2xl p-5 sm:p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div class="bg-surface-card border border-surface-border rounded-2xl p-4 sm:p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
                 <p class="text-xs font-semibold uppercase tracking-wider text-brand-primary">Patron Kiosk &amp; OPAC Catalog</p>
                 <h1 class="text-xl sm:text-2xl font-bold text-content-heading mt-1">BPS Library Portal</h1>
-                <p class="text-sm text-content-body mt-1">Browse the public catalog, track loans and overdue items, and view patron profile details.</p>
+                <p class="text-xs sm:text-sm text-content-body mt-1">Browse the public catalog, track loans and overdue items, and view patron profile details.</p>
             </div>
 
-            <div class="bg-brand-tint-light border border-surface-border rounded-2xl px-4 py-3 text-left sm:text-right space-y-1.5 shrink-0">
+            <div class="bg-brand-tint-light border border-surface-border rounded-2xl px-4 py-3 text-left sm:text-right space-y-1.5 shrink-0 w-full sm:w-auto">
                 @if ($patron)
                     @php
                         $patronFullName = trim(implode(' ', array_filter([
@@ -27,7 +26,7 @@
                             : (filled($patron->name) ? Str::title((string) $patron->name) : 'Patron');
                     @endphp
                     <p class="text-xs font-semibold uppercase tracking-wider text-content-muted">Active Patron</p>
-                    <p class="text-sm font-bold text-content-heading truncate max-w-xs">
+                    <p class="text-sm font-bold text-content-heading truncate sm:max-w-xs">
                         {{ $patronDisplayName }}
                     </p>
                     <p class="text-xs text-content-body">
@@ -107,7 +106,7 @@
             @endunless
         </div>
 
-        <div wire:loading.flex wire:target="setTab,setRecordFilter,recordSearch,recordPerPage,search,catalogPerPage,assetTypeSearch,selectAssetType,previousPage,nextPage,gotoPage" class="items-center gap-2 text-xs font-semibold text-brand-primary">
+        <div wire:loading.flex wire:target="setTab,setRecordFilter,recordSearch,recordPerPage,search,catalogPerPage,assetTypeSearch,selectAssetType,clearAssetTypeFilter,previousPage,nextPage,gotoPage" class="items-center gap-2 text-xs font-semibold text-brand-primary">
             <span class="animate-spin h-3.5 w-3.5 border-2 border-brand-primary border-t-transparent rounded-full"></span>
             <span>Updating portal data...</span>
         </div>
@@ -149,6 +148,7 @@
                     @foreach (['all' => 'All Records', 'borrowed' => 'Borrowed / Loan', 'overdue' => 'Overdue', 'returned' => 'Returned'] as $filterKey => $filterLabel)
                         <button
                             type="button"
+                            wire:key="rec-filter-{{ $filterKey }}"
                             wire:click="setRecordFilter('{{ $filterKey }}')"
                             class="rounded-xl px-3 py-1.5 text-xs font-semibold transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary {{ $recordFilter === $filterKey ? 'bg-brand-primary text-white' : 'bg-surface-canvas text-content-body border border-surface-border hover:text-content-heading' }}"
                         >
@@ -157,7 +157,7 @@
                     @endforeach
                 </div>
 
-                <div class="w-full md:w-80">
+                <div class="w-full md:w-80 relative">
                     <label for="patron-record-search" class="sr-only">Search borrowing records</label>
                     <input
                         id="patron-record-search"
@@ -165,8 +165,16 @@
                         wire:model.live.debounce.300ms="recordSearch"
                         wire:keydown.escape="$set('recordSearch', '')"
                         placeholder="Search title, author, accession, call no..."
-                        class="w-full rounded-xl bg-surface-canvas border border-surface-border px-3.5 py-2 text-sm text-content-heading placeholder:text-content-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
+                        class="w-full rounded-xl bg-surface-canvas border border-surface-border pl-3.5 pr-8 py-2 text-sm text-content-heading placeholder:text-content-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
                     />
+                    @if (filled($recordSearch))
+                        <button
+                            type="button"
+                            wire:click="$set('recordSearch', '')"
+                            aria-label="Clear borrowing record search"
+                            class="absolute right-2.5 top-2.5 text-content-muted hover:text-content-heading text-xs cursor-pointer rounded"
+                        >&times;</button>
+                    @endif
                 </div>
             </div>
 
@@ -176,14 +184,14 @@
                     <table class="min-w-full divide-y divide-surface-border text-left text-xs">
                         <thead class="bg-surface-canvas text-content-muted font-semibold uppercase tracking-wider">
                             <tr>
-                                <th class="px-4 py-3">Title</th>
-                                <th class="px-4 py-3">Author</th>
-                                <th class="px-4 py-3">Accession No.</th>
-                                <th class="px-4 py-3">Call No.</th>
-                                <th class="px-4 py-3">Borrowed</th>
-                                <th class="px-4 py-3">Due Date</th>
-                                <th class="px-4 py-3">Returned</th>
-                                <th class="px-4 py-3">Status</th>
+                                <th scope="col" class="px-4 py-3 whitespace-nowrap">Title</th>
+                                <th scope="col" class="px-4 py-3 whitespace-nowrap">Author</th>
+                                <th scope="col" class="px-4 py-3 whitespace-nowrap">Accession No.</th>
+                                <th scope="col" class="px-4 py-3 whitespace-nowrap">Call No.</th>
+                                <th scope="col" class="px-4 py-3 whitespace-nowrap">Borrowed</th>
+                                <th scope="col" class="px-4 py-3 whitespace-nowrap">Due Date</th>
+                                <th scope="col" class="px-4 py-3 whitespace-nowrap">Returned</th>
+                                <th scope="col" class="px-4 py-3 whitespace-nowrap">Status</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-surface-border text-content-heading">
@@ -250,6 +258,7 @@
                             @foreach ([10, 25, 50] as $size)
                                 <button
                                     type="button"
+                                    wire:key="prec-perpage-{{ $size }}"
                                     wire:click="$set('recordPerPage', {{ $size }})"
                                     class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $recordPerPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
                                 >
@@ -308,7 +317,7 @@
                 $statusLower = Str::lower(trim((string) ($patron->status ?? 'unknown')));
             @endphp
             <!-- Complete Patron Profile Card -->
-            <div class="bg-surface-card border border-surface-border rounded-2xl p-6 shadow-2xs space-y-6">
+            <div class="bg-surface-card border border-surface-border rounded-2xl p-4 sm:p-6 shadow-2xs space-y-6">
                 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-surface-border pb-4">
                     <div>
                         <p class="text-xs font-semibold uppercase tracking-wider text-brand-primary">Patron Profile</p>
@@ -383,7 +392,7 @@
                     </div>
                 </dl>
 
-                <div class="grid grid-cols-3 gap-4 pt-2 border-t border-surface-border text-center">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-surface-border text-center">
                     <div class="bg-brand-tint-light rounded-xl p-3">
                         <p class="text-xs font-semibold text-content-body">Active Loans</p>
                         <p class="text-lg font-bold font-mono text-brand-primary mt-0.5">{{ $circulationStats['borrowed'] ?? 0 }}</p>
@@ -401,7 +410,7 @@
         @else
             <!-- Public OPAC Catalog Search & Single Combobox Filter -->
             <div class="bg-surface-card border border-surface-border rounded-2xl p-4 sm:p-5 shadow-2xs grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div class="md:col-span-2">
+                <div class="md:col-span-2 relative">
                     <label for="opac-search" class="block text-xs font-semibold uppercase tracking-wider text-content-body mb-1.5">
                         Search Catalog
                     </label>
@@ -411,11 +420,19 @@
                         wire:model.live.debounce.300ms="search"
                         wire:keydown.escape="$set('search', '')"
                         placeholder="Search by title, author, publisher, copyright year, ISBN, call number, or accession..."
-                        class="w-full rounded-xl bg-surface-canvas border border-surface-border px-3.5 py-2.5 text-sm text-content-heading placeholder:text-content-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
+                        class="w-full rounded-xl bg-surface-canvas border border-surface-border pl-3.5 pr-9 py-2.5 text-sm text-content-heading placeholder:text-content-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
                     />
+                    @if (filled($search))
+                        <button
+                            type="button"
+                            wire:click="$set('search', '')"
+                            aria-label="Clear catalog search"
+                            class="absolute right-3 top-9 text-content-muted hover:text-content-heading text-xs cursor-pointer rounded"
+                        >&times;</button>
+                    @endif
                 </div>
 
-                <div x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false" class="relative">
+                <div wire:key="opac-asset-type-combobox" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.stop="open = false" class="relative">
                     <label for="opac-asset-type-input" class="block text-xs font-semibold uppercase tracking-wider text-content-body mb-1.5">
                         Asset Type
                     </label>
@@ -430,9 +447,21 @@
                             placeholder="All Asset Types"
                             autocomplete="off"
                             role="combobox"
-                            aria-expanded="open"
-                            class="w-full rounded-xl bg-surface-canvas border border-surface-border pl-3.5 pr-9 py-2.5 text-sm text-content-heading placeholder:text-content-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
+                            aria-haspopup="listbox"
+                            aria-expanded="false"
+                            x-bind:aria-expanded="open ? 'true' : 'false'"
+                            class="w-full rounded-xl bg-surface-canvas border border-surface-border pl-3.5 pr-14 py-2.5 text-sm text-content-heading placeholder:text-content-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
                         />
+
+                        @if ($assetTypeFilter !== 'all' || filled($assetTypeSearch))
+                            <button
+                                type="button"
+                                wire:click="clearAssetTypeFilter"
+                                @click="open = false"
+                                aria-label="Clear asset type filter"
+                                class="absolute inset-y-0 right-8 flex items-center text-content-muted hover:text-content-heading text-xs cursor-pointer"
+                            >&times;</button>
+                        @endif
 
                         <button
                             type="button"
@@ -447,10 +476,13 @@
                             x-show="open"
                             x-cloak
                             x-transition
+                            role="listbox"
                             class="absolute z-20 mt-1.5 w-full rounded-xl bg-surface-card border border-surface-border shadow-lg max-h-60 overflow-y-auto"
                         >
                             <button
                                 type="button"
+                                role="option"
+                                aria-selected="{{ $assetTypeFilter === 'all' ? 'true' : 'false' }}"
                                 wire:click="selectAssetType('all')"
                                 @click="open = false"
                                 class="w-full text-left px-3.5 py-2 text-xs font-semibold text-content-heading hover:bg-brand-tint-light cursor-pointer focus:outline-none focus-visible:bg-brand-tint-light {{ $assetTypeFilter === 'all' ? 'bg-brand-tint text-brand-primary' : '' }}"
@@ -461,6 +493,9 @@
                             @forelse ($assetTypeOptions as $type)
                                 <button
                                     type="button"
+                                    role="option"
+                                    wire:key="asset-type-opt-{{ $type->id }}"
+                                    aria-selected="{{ (string) $assetTypeFilter === (string) $type->id ? 'true' : 'false' }}"
                                     wire:click="selectAssetType('{{ $type->id }}')"
                                     @click="open = false"
                                     class="w-full text-left px-3.5 py-2 text-xs font-semibold text-content-heading hover:bg-brand-tint-light cursor-pointer focus:outline-none focus-visible:bg-brand-tint-light {{ (string) $assetTypeFilter === (string) $type->id ? 'bg-brand-tint text-brand-primary' : '' }}"
@@ -570,6 +605,7 @@
                             @foreach ([12, 24, 48] as $size)
                                 <button
                                     type="button"
+                                    wire:key="pcat-perpage-{{ $size }}"
                                     wire:click="$set('catalogPerPage', {{ $size }})"
                                     class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $catalogPerPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
                                 >

@@ -1,17 +1,18 @@
-{{-- resources/views/livewire/patron-auth/login.blade.php --}}
 <div class="min-h-screen flex flex-col items-center justify-center bg-surface-canvas p-4">
     <div class="w-full max-w-md space-y-6">
 
         {{-- Main Login Card --}}
         <section aria-label="Library borrower portal login" class="bg-surface-card rounded-2xl border border-surface-border shadow-xl p-6 sm:p-8 space-y-6">
             <div class="text-center space-y-2.5">
-                <div class="w-20 h-20 bg-brand-tint-light text-brand-primary border border-brand-primary/25 rounded-2xl flex items-center justify-center mx-auto font-bold text-xl overflow-hidden p-2 shadow-2xs">
+                <div x-data="{ logoFailed: false }" class="w-20 h-20 bg-brand-tint-light text-brand-primary border border-brand-primary/25 rounded-2xl flex items-center justify-center mx-auto font-bold text-xl overflow-hidden p-2 shadow-2xs">
                     <img
+                        x-show="!logoFailed"
                         src="{{ asset('images/bps-logo.png') }}"
                         alt="Bicutan Parochial School Library Logo"
                         class="w-16 h-16 object-contain"
-                        onerror="this.onerror=null; this.parentElement.innerHTML='<span class=\'font-black text-content-heading text-xl tracking-tighter\'>BPS</span>';"
+                        x-on:error="logoFailed = true"
                     >
+                    <span x-show="logoFailed" x-cloak class="font-black text-content-heading text-xl tracking-tighter">BPS</span>
                 </div>
                 <div class="space-y-1">
                     <h1 class="text-xl sm:text-2xl font-bold text-content-heading tracking-tight">Library Borrower Portal</h1>

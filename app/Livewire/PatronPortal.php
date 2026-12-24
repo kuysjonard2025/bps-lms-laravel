@@ -1,4 +1,4 @@
-<?php // app/Livewire/PatronPortal.php
+<?php
 
 namespace App\Livewire;
 
@@ -7,7 +7,9 @@ use App\Models\Acquisition;
 use App\Models\AssetType;
 use App\Models\Catalog;
 use App\Models\Patron;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -16,12 +18,15 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
+use Illuminate\View\View;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 use Livewire\WithPagination;
 use Throwable;
 
+#[Layout('components.layouts.kiosk')]
+#[Title('Patron Portal & OPAC Catalog')]
 class PatronPortal extends Component
 {
     use WithPagination;
@@ -66,7 +71,7 @@ class PatronPortal extends Component
 
     private function normalizeLower(?string $value, int $maxLength = 100): string
     {
-        $clean = Str::lower(trim(strip_tags((string) $value)));
+        $clean = Str::lower(trim(mb_convert_encoding(strip_tags((string) $value), 'UTF-8', 'UTF-8')));
 
         if ($maxLength > 0 && mb_strlen($clean) > $maxLength) {
             $clean = mb_substr($clean, 0, $maxLength);
@@ -91,6 +96,7 @@ class PatronPortal extends Component
         if (($cleanTab === 'records' || $cleanTab === 'profile') && ! $this->hasActivePatronSession()) {
             $this->activeTab = 'catalog';
             $this->dispatch('toast', type: 'error', message: 'Please sign in as a patron to view your records and profile.');
+
             return;
         }
 
@@ -104,6 +110,7 @@ class PatronPortal extends Component
         if (! $this->hasActivePatronSession()) {
             $this->activeTab = 'catalog';
             $this->dispatch('toast', type: 'error', message: 'Active patron session required to filter borrowing records.');
+
             return;
         }
 
@@ -153,6 +160,7 @@ class PatronPortal extends Component
             if ($clean === '' || $clean === 'all asset types') {
                 $this->assetTypeFilter = 'all';
                 $this->resetPage('patronCatalogPage');
+
                 return;
             }
 
@@ -162,7 +170,7 @@ class PatronPortal extends Component
                 $this->assetTypeFilter = (string) $matched->id;
                 $this->resetPage('patronCatalogPage');
             } elseif ($this->assetTypeFilter !== 'all') {
-                $currentType = AssetType::find($this->assetTypeFilter);
+                $currentType = AssetType::query()->find($this->assetTypeFilter);
                 if (! $currentType || Str::lower(trim((string) $currentType->name)) !== $clean) {
                     $this->assetTypeFilter = 'all';
                     $this->resetPage('patronCatalogPage');
@@ -183,10 +191,11 @@ class PatronPortal extends Component
                 $this->assetTypeFilter = 'all';
                 $this->assetTypeSearch = '';
                 $this->resetPage('patronCatalogPage');
+
                 return;
             }
 
-            $type = AssetType::find($value);
+            $type = AssetType::query()->find($value);
             if ($type) {
                 $this->assetTypeFilter = (string) $type->id;
                 $this->assetTypeSearch = Str::lower(trim((string) $type->name));
@@ -200,10 +209,24 @@ class PatronPortal extends Component
         }
     }
 
+    public function clearAssetTypeFilter(): void
+    {
+        $this->assetTypeFilter = 'all';
+        $this->assetTypeSearch = '';
+        $this->resetPage('patronCatalogPage');
+    }
+
     public function logoutPatron(): void
     {
         try {
-            Session::forget(['patron_session_id', 'patron_id', 'patron_last_activity']);
+            Session::forget([
+                'patron_session_id',
+                'patron_id',
+                'patron_last_activity',
+                'patron_borrower_number',
+                'patron_portal_logged_out',
+            ]);
+            Session::put('patron_portal_logged_out', true);
 
             if (array_key_exists('patron', config('auth.guards', [])) && Auth::guard('patron')->check()) {
                 Auth::guard('patron')->logout();
@@ -216,7 +239,7 @@ class PatronPortal extends Component
             $this->activeTab = 'catalog';
 
             session()->flash('toast', ['type' => 'success', 'message' => 'Patron session ended.']);
-            $this->redirect(route('patron.login'), navigate: true);
+            $this->redirect(route('patron.login'), navigate: false);
         } catch (Throwable $e) {
             Log::error('Failed ending patron session in PatronPortal::logoutPatron: ' . $e->getMessage(), [
                 'exception' => $e,
@@ -272,12 +295,17 @@ class PatronPortal extends Component
                 }
             }
 
-            $authUser = Auth::user();
-            if ($authUser?->email) {
-                $emailLower = Str::lower(trim((string) $authUser->email));
-                return $this->cachedPatron = Patron::with($relations)
-                    ->whereRaw('LOWER(email) = ?', [$emailLower])
-                    ->first();
+            // Do not auto-bind a logged-in staff/admin user's email to a patron session
+            // after the patron explicitly ended their session.
+            if (! Session::get('patron_portal_logged_out', false)) {
+                $authUser = Auth::user();
+                if ($authUser?->email) {
+                    $emailLower = Str::lower(trim((string) $authUser->email));
+
+                    return $this->cachedPatron = Patron::with($relations)
+                        ->whereRaw('LOWER(email) = ?', [$emailLower])
+                        ->first();
+                }
             }
         } catch (Throwable $e) {
             Log::error('Failed resolving patron in PatronPortal: ' . $e->getMessage(), [
@@ -301,32 +329,34 @@ class PatronPortal extends Component
         return null;
     }
 
-    private function baseAccessionsForCatalog(string $tableAlias = 'acc')
+    private function baseAccessionsForCatalog(string $tableAlias = 'acc'): QueryBuilder
     {
         return Accession::from('accessions as ' . $tableAlias)
             ->join('acquisitions as acq', $tableAlias . '.acquisition_id', '=', 'acq.id')
-            ->whereColumn('acq.catalog_id', 'catalogs.id');
+            ->whereColumn('acq.catalog_id', 'catalogs.id')
+            ->toBase();
     }
 
-    private function unaccessionedSubquery()
+    private function unaccessionedSubquery(): QueryBuilder
     {
         $hasAcqStatus = $this->hasColumnCached('acquisitions', 'status');
         $hasQty = $this->hasColumnCached('acquisitions', 'quantity');
 
         $query = Acquisition::from('acquisitions as acq_unacc')
-            ->whereColumn('acq_unacc.catalog_id', 'catalogs.id');
+            ->whereColumn('acq_unacc.catalog_id', 'catalogs.id')
+            ->toBase();
 
         if ($hasAcqStatus) {
-            $query->where(function ($sub) {
+            $query->where(function (QueryBuilder $sub): void {
                 $sub->whereRaw('LOWER(acq_unacc.status) IN (?, ?)', ['unaccession', 'unaccessioned'])
-                    ->orWhereNotExists(function ($accExists) {
+                    ->orWhereNotExists(function (QueryBuilder $accExists): void {
                         $accExists->selectRaw('1')
                             ->from('accessions as acc_chk')
                             ->whereColumn('acc_chk.acquisition_id', 'acq_unacc.id');
                     });
             });
         } else {
-            $query->whereNotExists(function ($accExists) {
+            $query->whereNotExists(function (QueryBuilder $accExists): void {
                 $accExists->selectRaw('1')
                     ->from('accessions as acc_chk')
                     ->whereColumn('acc_chk.acquisition_id', 'acq_unacc.id');
@@ -338,7 +368,7 @@ class PatronPortal extends Component
             : $query->selectRaw('COUNT(*)');
     }
 
-    private function getOpacCatalogsQuery()
+    private function getOpacCatalogsQuery(): Builder
     {
         $op = $this->likeOperator();
         $cleanSearch = $this->normalizeLower($this->search);
@@ -368,19 +398,19 @@ class PatronPortal extends Component
                 $this->unaccessionedSubquery(),
                 'unaccessioned_copies'
             )
-            ->when($this->assetTypeFilter !== 'all', function ($q) {
+            ->when($this->assetTypeFilter !== 'all', function (Builder $q): void {
                 $q->where('catalogs.asset_type_id', $this->assetTypeFilter);
             })
-            ->when($cleanSearch !== '', function ($q) use ($op, $cleanSearch, $castYearExpr) {
+            ->when($cleanSearch !== '', function (Builder $q) use ($op, $cleanSearch, $castYearExpr): void {
                 $term = '%' . addcslashes($cleanSearch, '%_\\') . '%';
-                $q->where(function ($sub) use ($op, $term, $castYearExpr) {
+                $q->where(function (Builder $sub) use ($op, $term, $castYearExpr): void {
                     $sub->where('catalogs.title', $op, $term)
                         ->orWhere('catalogs.isbn_issn', $op, $term)
                         ->orWhere('catalogs.call_number', $op, $term)
                         ->orWhereRaw("{$castYearExpr} {$op} ?", [$term])
-                        ->orWhereHas('author', fn ($a) => $a->where('name', $op, $term))
-                        ->orWhereHas('publisher', fn ($p) => $p->where('name', $op, $term))
-                        ->orWhereHas('acquisitions.accessions', function ($acc) use ($op, $term) {
+                        ->orWhereHas('author', fn (Builder $a) => $a->where('name', $op, $term))
+                        ->orWhereHas('publisher', fn (Builder $p) => $p->where('name', $op, $term))
+                        ->orWhereHas('acquisitions.accessions', function (Builder $acc) use ($op, $term): void {
                             $acc->where('call_number', $op, $term)
                                 ->orWhere('accession_number', $op, $term);
                         });
@@ -389,7 +419,7 @@ class PatronPortal extends Component
             ->latest('catalogs.created_at');
     }
 
-    private function buildPatronCirculationsBaseQuery(int $patronId)
+    private function buildPatronCirculationsBaseQuery(int $patronId): ?QueryBuilder
     {
         if (! $this->hasColumnCached('circulations', 'patron_id')) {
             return null;
@@ -422,30 +452,36 @@ class PatronPortal extends Component
             $dueCol = $this->resolveDueColumn();
             $now = Carbon::now();
 
-            $rows = (clone $base)
-                ->select([
-                    'cir.id',
-                    $hasStatus ? DB::raw('LOWER(COALESCE(cir.status, \'\')) as cir_status') : DB::raw('\'\' as cir_status'),
-                    $hasReturnedAt ? 'cir.returned_at' : DB::raw('NULL as returned_at'),
-                    $dueCol ? DB::raw("{$dueCol} as due_at") : DB::raw('NULL as due_at'),
-                ])
-                ->get();
+            $returnedExpr = $hasReturnedAt && $hasStatus
+                ? "(cir.returned_at IS NOT NULL OR LOWER(COALESCE(cir.status, '')) IN ('returned', 'completed', 'checked_in'))"
+                : ($hasReturnedAt
+                    ? '(cir.returned_at IS NOT NULL)'
+                    : ($hasStatus
+                        ? "(LOWER(COALESCE(cir.status, '')) IN ('returned', 'completed', 'checked_in'))"
+                        : '0 = 1'));
 
-            foreach ($rows as $row) {
-                $isReturned = ! empty($row->returned_at) || in_array($row->cir_status, ['returned', 'completed', 'checked_in'], true);
-                if ($isReturned) {
-                    $stats['returned']++;
-                    continue;
-                }
+            $overdueExpr = $dueCol && $hasStatus
+                ? "(NOT {$returnedExpr} AND (LOWER(COALESCE(cir.status, '')) = 'overdue' OR {$dueCol} < ?))"
+                : ($dueCol
+                    ? "(NOT {$returnedExpr} AND {$dueCol} < ?)"
+                    : ($hasStatus
+                        ? "(NOT {$returnedExpr} AND LOWER(COALESCE(cir.status, '')) = 'overdue')"
+                        : '0 = 1'));
 
-                $isOverdue = $row->cir_status === 'overdue'
-                    || (! empty($row->due_at) && Carbon::parse($row->due_at)->lt($now));
+            $bindings = $dueCol ? [$now] : [];
 
-                if ($isOverdue) {
-                    $stats['overdue']++;
-                } else {
-                    $stats['borrowed']++;
-                }
+            $summary = (clone $base)
+                ->selectRaw("
+                    SUM(CASE WHEN {$returnedExpr} THEN 1 ELSE 0 END) as returned_count,
+                    SUM(CASE WHEN {$overdueExpr} THEN 1 ELSE 0 END) as overdue_count,
+                    SUM(CASE WHEN NOT {$returnedExpr} AND NOT {$overdueExpr} THEN 1 ELSE 0 END) as borrowed_count
+                ", $bindings)
+                ->first();
+
+            if ($summary) {
+                $stats['returned'] = (int) ($summary->returned_count ?? 0);
+                $stats['overdue'] = (int) ($summary->overdue_count ?? 0);
+                $stats['borrowed'] = (int) ($summary->borrowed_count ?? 0);
             }
         } catch (Throwable $e) {
             Log::error('Failed loading patron circulation stats in PatronPortal: ' . $e->getMessage(), [
@@ -490,7 +526,7 @@ class PatronPortal extends Component
             ]);
 
             if ($this->recordFilter === 'returned') {
-                $query->where(function ($q) use ($hasReturnedAt, $hasStatus) {
+                $query->where(function (QueryBuilder $q) use ($hasReturnedAt, $hasStatus): void {
                     if ($hasReturnedAt) {
                         $q->whereNotNull('cir.returned_at');
                     }
@@ -500,14 +536,14 @@ class PatronPortal extends Component
                     }
                 });
             } elseif ($this->recordFilter === 'overdue') {
-                $query->where(function ($q) use ($hasReturnedAt, $hasStatus, $dueCol, $now) {
+                $query->where(function (QueryBuilder $q) use ($hasReturnedAt, $hasStatus, $dueCol, $now): void {
                     if ($hasReturnedAt) {
                         $q->whereNull('cir.returned_at');
                     }
                     if ($hasStatus) {
                         $q->whereNotIn(DB::raw('LOWER(cir.status)'), ['returned', 'completed', 'checked_in']);
                     }
-                    $q->where(function ($dueSub) use ($hasStatus, $dueCol, $now) {
+                    $q->where(function (QueryBuilder $dueSub) use ($hasStatus, $dueCol, $now): void {
                         if ($hasStatus) {
                             $dueSub->whereRaw('LOWER(cir.status) = ?', ['overdue']);
                         }
@@ -518,7 +554,7 @@ class PatronPortal extends Component
                     });
                 });
             } elseif ($this->recordFilter === 'borrowed') {
-                $query->where(function ($q) use ($hasReturnedAt, $hasStatus, $dueCol, $now) {
+                $query->where(function (QueryBuilder $q) use ($hasReturnedAt, $hasStatus, $dueCol, $now): void {
                     if ($hasReturnedAt) {
                         $q->whereNull('cir.returned_at');
                     }
@@ -526,7 +562,7 @@ class PatronPortal extends Component
                         $q->whereNotIn(DB::raw('LOWER(cir.status)'), ['returned', 'completed', 'checked_in', 'overdue']);
                     }
                     if ($dueCol) {
-                        $q->where(function ($notOverdue) use ($dueCol, $now) {
+                        $q->where(function (QueryBuilder $notOverdue) use ($dueCol, $now): void {
                             $notOverdue->whereNull($dueCol)
                                 ->orWhere($dueCol, '>=', $now);
                         });
@@ -536,7 +572,7 @@ class PatronPortal extends Component
 
             if ($cleanSearch !== '') {
                 $term = '%' . addcslashes($cleanSearch, '%_\\') . '%';
-                $query->where(function ($searchSub) use ($op, $term, $hasAccNum, $hasCallNum) {
+                $query->where(function (QueryBuilder $searchSub) use ($op, $term, $hasAccNum, $hasCallNum): void {
                     $searchSub->where('cat.title', $op, $term)
                         ->orWhere('aut.name', $op, $term);
                     if ($hasAccNum) {
@@ -720,9 +756,7 @@ class PatronPortal extends Component
         return 'N/A';
     }
 
-    #[Layout('components.layouts.kiosk')]
-    #[Title('Patron Portal & OPAC Catalog')]
-    public function render()
+    public function render(): View
     {
         $patron = $this->resolveCurrentPatron();
         if (! $patron && in_array($this->activeTab, ['records', 'profile'], true)) {

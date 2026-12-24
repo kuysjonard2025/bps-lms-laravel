@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -29,6 +30,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
+#[Layout('components.layouts.app')]
+#[Title('Acquisitions')]
 class Acquisitions extends Component
 {
     use SanitizesInputs, WithPagination;
@@ -85,6 +88,11 @@ class Acquisitions extends Component
         return DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
     }
 
+    private function notLikeOperator(): string
+    {
+        return DB::connection()->getDriverName() === 'pgsql' ? 'not ilike' : 'not like';
+    }
+
     private function normalizeLower(?string $value): ?string
     {
         if ($value === null) {
@@ -117,7 +125,7 @@ class Acquisitions extends Component
                 ? ['donor', 'donors', 'donation', 'donations']
                 : ['supplier', 'suppliers', 'vendor', 'vendors', 'purchase', 'purchases'];
 
-            return $query->where(function ($q) use ($roleCol, $op, $targets) {
+            return $query->where(function (Builder $q) use ($roleCol, $op, $targets): void {
                 foreach ($targets as $idx => $term) {
                     $method = $idx === 0 ? 'where' : 'orWhere';
                     $q->{$method}($roleCol, $op, '%' . $term . '%');
@@ -126,7 +134,7 @@ class Acquisitions extends Component
         }
 
         if ($deliveryType === 'donation') {
-            return $query->where(function ($q) use ($op) {
+            return $query->where(function (Builder $q) use ($op): void {
                 $q->where('company_name', $op, '%donor%')
                     ->orWhere('company_name', $op, '%donation%')
                     ->orWhere('company_name', $op, '%foundation%')
@@ -134,9 +142,11 @@ class Acquisitions extends Component
             });
         }
 
-        return $query->where(function ($q) use ($op) {
-            $q->where('company_name', 'not like', '%donor%')
-                ->where('company_name', 'not like', '%donation%');
+        $notOp = $this->notLikeOperator();
+
+        return $query->where(function (Builder $q) use ($notOp): void {
+            $q->where('company_name', $notOp, '%donor%')
+                ->where('company_name', $notOp, '%donation%');
         });
     }
 
@@ -157,9 +167,11 @@ class Acquisitions extends Component
                 'integer',
                 'min:1',
                 'max:1000',
-                function ($attribute, $value, $fail) {
+                function ($attribute, $value, $fail): void {
                     if ($this->acquisitionIdBeingEdited) {
-                        $accessionedCount = Accession::where('acquisition_id', $this->acquisitionIdBeingEdited)->count();
+                        $accessionedCount = Accession::query()
+                            ->where('acquisition_id', $this->acquisitionIdBeingEdited)
+                            ->count();
 
                         if ((int) $value < $accessionedCount) {
                             $fail("Ordered quantity cannot be lower than {$accessionedCount} because that many items have already been accessioned.");
@@ -172,9 +184,11 @@ class Acquisitions extends Component
                 'integer',
                 'min:0',
                 'lte:quantity_ordered',
-                function ($attribute, $value, $fail) {
+                function ($attribute, $value, $fail): void {
                     if ($this->acquisitionIdBeingEdited) {
-                        $accessionedCount = Accession::where('acquisition_id', $this->acquisitionIdBeingEdited)->count();
+                        $accessionedCount = Accession::query()
+                            ->where('acquisition_id', $this->acquisitionIdBeingEdited)
+                            ->count();
 
                         if ((int) $value < $accessionedCount) {
                             $fail("Received quantity cannot be lower than {$accessionedCount} because that many items have already been accessioned.");
@@ -310,13 +324,15 @@ class Acquisitions extends Component
     #[Computed]
     public function selectedVendor(): ?Vendor
     {
-        return $this->vendor_id ? Vendor::find($this->vendor_id) : null;
+        return $this->vendor_id ? Vendor::query()->find($this->vendor_id) : null;
     }
 
     #[Computed]
     public function selectedCatalog(): ?Catalog
     {
-        return $this->catalog_id ? Catalog::with(['author', 'assetType', 'publisher', 'generalReference'])->find($this->catalog_id) : null;
+        return $this->catalog_id
+            ? Catalog::query()->with(['author', 'assetType', 'publisher', 'generalReference'])->find($this->catalog_id)
+            : null;
     }
 
     #[Computed]
@@ -340,20 +356,15 @@ class Acquisitions extends Component
                 $columns[] = $roleCol;
             }
 
-            $query = $this->applyDeliveryTypeFilterToVendors(Vendor::query(), $deliveryType)
-                ->orderBy('company_name');
-
-            $results = $query->get($columns);
+            $results = $this->applyDeliveryTypeFilterToVendors(Vendor::query(), $deliveryType)
+                ->orderBy('company_name')
+                ->get($columns);
 
             if ($results->isEmpty() && $roleCol === null) {
                 $results = Vendor::query()->orderBy('company_name')->get($columns);
             }
 
-            return $results->map(function ($vendor) {
-                $vendor->company_name = mb_convert_encoding((string) $vendor->company_name, 'UTF-8', 'UTF-8');
-
-                return $vendor;
-            });
+            return $results;
         } catch (Throwable $e) {
             Log::error('Error loading vendors for acquisitions: ' . $e->getMessage());
 
@@ -365,14 +376,10 @@ class Acquisitions extends Component
     public function catalogs()
     {
         try {
-            return Catalog::with(['author', 'assetType', 'publisher', 'generalReference'])
+            return Catalog::query()
+                ->with(['author', 'assetType', 'publisher', 'generalReference'])
                 ->orderBy('title')
-                ->get()
-                ->map(function ($catalog) {
-                    $catalog->title = mb_convert_encoding((string) $catalog->title, 'UTF-8', 'UTF-8');
-
-                    return $catalog;
-                });
+                ->get();
         } catch (Throwable $e) {
             Log::error('Error loading catalogs for acquisitions: ' . $e->getMessage());
 
@@ -426,11 +433,11 @@ class Acquisitions extends Component
 
         try {
             $this->resetValidation();
-            $existing = Acquisition::findOrFail($id);
+            $existing = Acquisition::query()->findOrFail($id);
 
             $this->resetForm();
 
-            $this->vendor_id = $existing->vendor_id;
+            $this->vendor_id = (int) $existing->vendor_id;
             $this->transaction_number = $this->normalizeLower((string) $existing->transaction_number) ?? '';
             $this->delivery_type = $this->normalizeLower($existing->delivery_type) ?? 'purchase';
             $this->delivery_date = $existing->delivery_date ? $existing->delivery_date->format('Y-m-d') : now()->format('Y-m-d');
@@ -458,7 +465,9 @@ class Acquisitions extends Component
         }
 
         try {
-            $this->viewingAcquisition = Acquisition::with(['catalog', 'accessions'])->findOrFail($id);
+            $this->viewingAcquisition = Acquisition::query()
+                ->with(['catalog', 'accessions'])
+                ->findOrFail($id);
             $this->showAccessionsModal = true;
         } catch (Throwable $e) {
             Log::error('Error loading accessions for acquisition: ' . $e->getMessage());
@@ -468,11 +477,12 @@ class Acquisitions extends Component
 
     private function generateAcquisitionNumber(): string
     {
-        return DB::transaction(function () {
+        return DB::transaction(function (): string {
             $year = date('Y');
             $prefix = "acq-{$year}-";
 
-            $latest = Acquisition::whereYear('created_at', $year)
+            $latest = Acquisition::query()
+                ->whereYear('created_at', $year)
                 ->where('acquisition_number', $this->likeOperator(), $prefix . '%')
                 ->lockForUpdate()
                 ->orderByDesc('id')
@@ -499,14 +509,14 @@ class Acquisitions extends Component
             $this->resetValidation();
             $this->acquisitionIdBeingEdited = $id;
 
-            $acq = Acquisition::findOrFail($id);
+            $acq = Acquisition::query()->findOrFail($id);
 
             $this->acquisition_number = $this->normalizeLower((string) $acq->acquisition_number);
             $this->transaction_number = $this->normalizeLower((string) $acq->transaction_number) ?? '';
             $this->status = $this->normalizeLower($acq->status) ?? 'pending';
             $this->delivery_type = $this->normalizeLower($acq->delivery_type) ?? 'purchase';
-            $this->vendor_id = $acq->vendor_id;
-            $this->catalog_id = $acq->catalog_id;
+            $this->vendor_id = (int) $acq->vendor_id;
+            $this->catalog_id = (int) $acq->catalog_id;
             $this->quantity_ordered = (int) $acq->quantity_ordered;
             $this->quantity_received = (int) $acq->quantity_received;
             $this->unit_cost = $this->delivery_type === 'donation' ? 0.0 : (float) $acq->unit_cost;
@@ -565,11 +575,23 @@ class Acquisitions extends Component
 
         for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
             try {
-                DB::transaction(function () use ($validated, $isEditing) {
+                DB::transaction(function () use ($validated, $isEditing): void {
                     if ($isEditing) {
-                        $acq = Acquisition::where('id', $this->acquisitionIdBeingEdited)
+                        $acq = Acquisition::query()
+                            ->whereKey($this->acquisitionIdBeingEdited)
                             ->lockForUpdate()
                             ->firstOrFail();
+
+                        $accessionedCount = Accession::query()
+                            ->where('acquisition_id', $acq->id)
+                            ->lockForUpdate()
+                            ->count();
+
+                        if ((int) $validated['quantity_ordered'] < $accessionedCount || (int) $validated['quantity_received'] < $accessionedCount) {
+                            throw ValidationException::withMessages([
+                                'quantity_received' => "Quantities cannot be lower than {$accessionedCount} because that many items have already been accessioned.",
+                            ]);
+                        }
 
                         $updatePayload = [
                             'quantity_ordered'  => (int) $validated['quantity_ordered'],
@@ -586,9 +608,10 @@ class Acquisitions extends Component
 
                         $acq->update($updatePayload);
                     } else {
-                        $exists = Acquisition::where('transaction_number', $validated['transaction_number'])
-                            ->where('catalog_id', $this->catalog_id)
-                            ->where('vendor_id', $this->vendor_id)
+                        $exists = Acquisition::query()
+                            ->where('transaction_number', $validated['transaction_number'])
+                            ->where('catalog_id', (int) $this->catalog_id)
+                            ->where('vendor_id', (int) $this->vendor_id)
                             ->lockForUpdate()
                             ->exists();
 
@@ -599,13 +622,13 @@ class Acquisitions extends Component
                         }
 
                         $validated['acquisition_number'] = $this->normalizeLower($this->generateAcquisitionNumber());
-                        Acquisition::create($validated);
+                        Acquisition::query()->create($validated);
                     }
                 });
 
                 $saved = true;
                 break;
-            } catch (UniqueConstraintViolationException $e) {
+            } catch (UniqueConstraintViolationException) {
                 if ($isEditing || $attempt >= $maxAttempts) {
                     throw ValidationException::withMessages([
                         'transaction_number' => 'A database conflict occurred while saving this record. Please try again.',
@@ -644,6 +667,8 @@ class Acquisitions extends Component
             $this->resetForm();
             $this->dispatch('toast', message: $message, type: 'success');
         } catch (ValidationException $e) {
+            $firstError = collect($e->errors())->flatten()->first();
+            $this->dispatch('toast', message: $firstError ?? 'Please check the acquisition fields.', type: 'error');
             throw $e;
         } catch (Throwable $e) {
             Log::error('Error saving acquisition: ' . $e->getMessage());
@@ -685,6 +710,8 @@ class Acquisitions extends Component
 
             $this->dispatch('toast', message: 'Item saved successfully. Ready for the next item on this invoice.', type: 'success');
         } catch (ValidationException $e) {
+            $firstError = collect($e->errors())->flatten()->first();
+            $this->dispatch('toast', message: $firstError ?? 'Please check the acquisition fields.', type: 'error');
             throw $e;
         } catch (Throwable $e) {
             Log::error('Error in saveAndCreateAnother acquisition: ' . $e->getMessage());
@@ -699,7 +726,7 @@ class Acquisitions extends Component
         }
 
         try {
-            $hasAccessions = Accession::where('acquisition_id', $id)->exists();
+            $hasAccessions = Accession::query()->where('acquisition_id', $id)->exists();
 
             if ($hasAccessions) {
                 $this->dispatch('toast', message: 'Cannot delete: Acquisition has active accessioned items attached.', type: 'error');
@@ -728,27 +755,31 @@ class Acquisitions extends Component
         }
 
         try {
-            DB::transaction(function () {
-                $acq = Acquisition::where('id', $this->acquisitionIdBeingDeleted)
+            $outcome = DB::transaction(function (): string {
+                $acq = Acquisition::query()
+                    ->whereKey($this->acquisitionIdBeingDeleted)
                     ->lockForUpdate()
                     ->first();
 
                 if (! $acq) {
-                    return;
+                    return 'missing';
                 }
 
-                if (Accession::where('acquisition_id', $acq->id)->exists()) {
-                    throw ValidationException::withMessages([
-                        'delete' => 'Deletion blocked: Accession records exist for this acquisition.',
-                    ]);
+                if (Accession::query()->where('acquisition_id', $acq->id)->lockForUpdate()->exists()) {
+                    return 'blocked';
                 }
 
                 $acq->delete();
+
+                return 'deleted';
             });
 
-            $this->dispatch('toast', message: 'Acquisition record deleted successfully.', type: 'success');
-        } catch (ValidationException $e) {
-            $this->dispatch('toast', message: 'Deletion blocked: Accession records exist for this acquisition.', type: 'error');
+            match ($outcome) {
+                'missing' => $this->dispatch('toast', message: 'Acquisition record was already removed.', type: 'error'),
+                'blocked' => $this->dispatch('toast', message: 'Deletion blocked: Accession records exist for this acquisition.', type: 'error'),
+                'deleted' => $this->dispatch('toast', message: 'Acquisition record deleted successfully.', type: 'success'),
+                default   => null,
+            };
         } catch (QueryException $e) {
             Log::error('QueryException deleting acquisition: ' . $e->getMessage());
             $this->dispatch('toast', message: 'Cannot delete: Acquisition is referenced by other system records.', type: 'error');
@@ -778,6 +809,7 @@ class Acquisitions extends Component
             'remarks',
             'acquisitionIdBeingEdited',
         ]);
+        $this->resetValidation();
         $this->quantity_ordered = 1;
         $this->quantity_received = 0;
         $this->unit_cost = 50.0;
@@ -790,17 +822,18 @@ class Acquisitions extends Component
         $likeOperator = $this->likeOperator();
         $searchTerm = addcslashes($this->normalizeLower($this->search) ?? '', '%_\\');
 
-        return Acquisition::with(['catalog.author', 'catalog.assetType', 'vendor'])
-            ->when($searchTerm !== '', function ($query) use ($likeOperator, $searchTerm) {
-                $query->where(function ($q) use ($likeOperator, $searchTerm) {
+        return Acquisition::query()
+            ->with(['catalog.author', 'catalog.assetType', 'vendor'])
+            ->when($searchTerm !== '', function (Builder $query) use ($likeOperator, $searchTerm): void {
+                $query->where(function (Builder $q) use ($likeOperator, $searchTerm): void {
                     $q->where('acquisition_number', $likeOperator, "%{$searchTerm}%")
                         ->orWhere('transaction_number', $likeOperator, "%{$searchTerm}%")
                         ->orWhere('status', $likeOperator, "%{$searchTerm}%")
                         ->orWhere('delivery_type', $likeOperator, "%{$searchTerm}%")
-                        ->orWhereHas('catalog', fn ($sub) => $sub->where('title', $likeOperator, "%{$searchTerm}%"))
-                        ->orWhereHas('catalog.author', fn ($sub) => $sub->where('name', $likeOperator, "%{$searchTerm}%"))
-                        ->orWhereHas('catalog.assetType', fn ($sub) => $sub->where('name', $likeOperator, "%{$searchTerm}%"))
-                        ->orWhereHas('vendor', fn ($sub) => $sub->where('company_name', $likeOperator, "%{$searchTerm}%"));
+                        ->orWhereHas('catalog', fn (Builder $sub) => $sub->where('title', $likeOperator, "%{$searchTerm}%"))
+                        ->orWhereHas('catalog.author', fn (Builder $sub) => $sub->where('name', $likeOperator, "%{$searchTerm}%"))
+                        ->orWhereHas('catalog.assetType', fn (Builder $sub) => $sub->where('name', $likeOperator, "%{$searchTerm}%"))
+                        ->orWhereHas('vendor', fn (Builder $sub) => $sub->where('company_name', $likeOperator, "%{$searchTerm}%"));
                 });
             })
             ->latest();
@@ -813,8 +846,10 @@ class Acquisitions extends Component
         }
 
         try {
+            $term = $this->normalizeLower($this->search) ?? '';
+
             return Excel::download(
-                new AcquisitionsExcelExport($this->normalizeLower($this->search) ?? ''),
+                new AcquisitionsExcelExport($term),
                 'acquisitions-report-' . now()->format('Y-m-d_His') . '.xlsx'
             );
         } catch (Throwable $e) {
@@ -832,15 +867,16 @@ class Acquisitions extends Component
         }
 
         try {
+            $term = $this->normalizeLower($this->search) ?? '';
             $acquisitions = $this->filteredAcquisitionsQuery()->get();
 
             $pdf = Pdf::loadView('pdf.acquisitions-report', [
                 'acquisitions' => $acquisitions,
-                'searchTerm'   => $this->normalizeLower($this->search) ?? '',
+                'searchTerm'   => $term,
                 'date'         => now(),
             ])->setPaper('a4', 'landscape');
 
-            return response()->streamDownload(function () use ($pdf) {
+            return response()->streamDownload(function () use ($pdf): void {
                 echo $pdf->output();
             }, 'acquisitions-report-' . now()->format('Y-m-d') . '.pdf');
         } catch (Throwable $e) {
@@ -851,22 +887,11 @@ class Acquisitions extends Component
         }
     }
 
-    #[Layout('components.layouts.app')]
-    #[Title('Acquisitions')]
-    public function render()
+    public function render(): View
     {
         try {
-            $acquisitions = $this->filteredAcquisitionsQuery()->paginate($this->perPage, ['*'], 'acquisitionsPage');
-
-            $acquisitions->getCollection()->transform(function ($acq) {
-                $acq->acquisition_number = mb_convert_encoding((string) $acq->acquisition_number, 'UTF-8', 'UTF-8');
-                $acq->transaction_number = mb_convert_encoding((string) $acq->transaction_number, 'UTF-8', 'UTF-8');
-                if ($acq->remarks) {
-                    $acq->remarks = mb_convert_encoding((string) $acq->remarks, 'UTF-8', 'UTF-8');
-                }
-
-                return $acq;
-            });
+            $acquisitions = $this->filteredAcquisitionsQuery()
+                ->paginate($this->perPage, ['*'], 'acquisitionsPage');
         } catch (Throwable $e) {
             Log::error('Error rendering acquisitions list: ' . $e->getMessage());
             $acquisitions = new LengthAwarePaginator([], 0, $this->perPage, 1, [

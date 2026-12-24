@@ -5,7 +5,7 @@
 
 <div class="space-y-6">
     {{-- Page Header --}}
-    <section aria-label="Circulation policies header" class="bg-surface-card border border-surface-border rounded-2xl shadow-2xs px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <section aria-label="Circulation policies header" class="bg-surface-card border border-surface-border rounded-2xl shadow-2xs px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
             <h1 class="text-lg sm:text-xl font-bold text-content-heading tracking-tight">Circulation Policies</h1>
             <p class="text-xs text-content-body mt-0.5">
@@ -16,9 +16,9 @@
         <button
             wire:click="openCreateModal"
             wire:loading.attr="disabled"
-            wire:target="openCreateModal"
+            wire:target="openCreateModal,switchTab"
             type="button"
-            class="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-brand-primary hover:bg-brand-primary-hover rounded-xl shadow-2xs transition cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/20"
+            class="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-brand-primary hover:bg-brand-primary-hover rounded-xl shadow-2xs transition cursor-pointer shrink-0 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/20"
         >
             @if ($activeTab === 'limits')
                 <x-heroicon-o-pencil-square class="w-4 h-4" aria-hidden="true" />
@@ -33,22 +33,26 @@
     {{-- Tabs & Search Bar --}}
     <div class="bg-surface-card rounded-2xl border border-surface-border shadow-2xs overflow-hidden">
         <div class="px-4 sm:px-6 pt-4 border-b border-surface-border flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-            <div role="tablist" aria-label="Circulation policy categories" class="flex gap-6">
+            <div role="tablist" aria-label="Circulation policy categories" class="flex gap-6 overflow-x-auto">
                 <button
                     wire:click="switchTab('circulation')"
+                    wire:loading.attr="disabled"
+                    wire:target="switchTab"
                     type="button"
                     role="tab"
                     aria-selected="{{ $activeTab === 'circulation' ? 'true' : 'false' }}"
-                    class="pb-3.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary {{ $activeTab === 'circulation' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-content-muted hover:text-content-heading' }}"
+                    class="pb-3.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary {{ $activeTab === 'circulation' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-content-muted hover:text-content-heading' }}"
                 >
                     Circulation Penalties
                 </button>
                 <button
                     wire:click="switchTab('limits')"
+                    wire:loading.attr="disabled"
+                    wire:target="switchTab"
                     type="button"
                     role="tab"
                     aria-selected="{{ $activeTab === 'limits' ? 'true' : 'false' }}"
-                    class="pb-3.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary {{ $activeTab === 'limits' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-content-muted hover:text-content-heading' }}"
+                    class="pb-3.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary {{ $activeTab === 'limits' ? 'border-brand-primary text-brand-primary' : 'border-transparent text-content-muted hover:text-content-heading' }}"
                 >
                     Penalty Loan Limit
                 </button>
@@ -71,7 +75,7 @@
                                 wire:click="$set('search', '')"
                                 type="button"
                                 aria-label="Clear asset type search"
-                                class="absolute right-2.5 top-1.5 text-content-muted hover:text-content-heading text-xs cursor-pointer"
+                                class="absolute right-2.5 top-1.5 text-content-muted hover:text-content-heading text-xs cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
                             >&times;</button>
                         @endif
                     </div>
@@ -81,7 +85,7 @@
 
         {{-- TAB 1: Circulation Penalties --}}
         @if ($activeTab === 'circulation')
-            <div wire:loading.flex wire:target="search,perPage,previousPage,nextPage,gotoPage" class="items-center justify-center gap-2 py-2.5 text-xs font-medium text-brand-primary bg-brand-tint-light border-b border-surface-border">
+            <div wire:loading.flex wire:target="search,perPage,previousPage,nextPage,gotoPage,switchTab" class="items-center justify-center gap-2 py-2.5 text-xs font-medium text-brand-primary bg-brand-tint-light border-b border-surface-border">
                 <span>Updating penalty rules...</span>
             </div>
 
@@ -158,7 +162,9 @@
                         @foreach ([10, 25, 50] as $size)
                             <button
                                 type="button"
+                                wire:key="cp-perpage-{{ $size }}"
                                 wire:click="$set('perPage', {{ $size }})"
+                                wire:loading.attr="disabled"
                                 class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
                             >
                                 {{ $size }}
@@ -255,7 +261,9 @@
         @endphp
 
         <div
-            @keydown.escape.window="$wire.closeModal()"
+            wire:key="cp-policy-modal-{{ $policy_id ?? 'new' }}"
+            x-data
+            x-on:keydown.escape.window="$wire.closeModal()"
             class="fixed inset-0 z-50 flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
@@ -263,7 +271,7 @@
         >
             <div wire:click="closeModal" class="fixed inset-0 bg-content-heading/55 backdrop-blur-2xs"></div>
 
-            <div class="relative bg-surface-card rounded-2xl shadow-xl w-full max-w-lg z-10 border border-surface-border">
+            <div class="relative bg-surface-card rounded-2xl shadow-xl w-full max-w-lg z-10 border border-surface-border max-h-[90dvh] overflow-y-auto">
                 <div class="px-6 py-4 bg-surface-canvas border-b border-surface-border flex items-center justify-between rounded-t-2xl">
                     <h2 id="policy-modal-title" class="text-sm font-bold text-content-heading">
                         {{ $isEditing ? 'Edit Asset Rule' : 'Create Asset Rule' }}
@@ -290,17 +298,19 @@
                         </div>
 
                         <div
+                            wire:key="cp-asset-type-combo-{{ $policy_id ?? 'new' }}"
                             x-data="{
                                 open: false,
                                 query: '',
-                                selectedId: @entangle('asset_type_id').live,
+                                selectedId: @entangle('asset_type_id'),
                                 options: @js($assetTypeOptions),
                                 get filtered() {
                                     const q = this.query.trim().toLowerCase();
                                     if (!q) return this.options;
-                                    return this.options.filter(o => o.label.toLowerCase().includes(q));
+                                    return this.options.filter(o => String(o.label).toLowerCase().includes(q));
                                 },
                                 get selectedLabel() {
+                                    if (this.selectedId === null || this.selectedId === '') return '';
                                     const found = this.options.find(o => Number(o.id) === Number(this.selectedId));
                                     return found ? found.label : '';
                                 },
@@ -314,7 +324,8 @@
                                     this.query = '';
                                 }
                             }"
-                            @click.outside="open = false"
+                            x-on:click.outside="open = false; query = ''"
+                            x-on:keydown.escape.stop="open = false; query = ''"
                             class="relative"
                         >
                             <label for="policy-asset-type-search" class="block text-xs font-semibold text-content-heading mb-1">
@@ -326,36 +337,42 @@
                                     id="policy-asset-type-search"
                                     type="text"
                                     x-model="query"
-                                    @focus="open = true"
-                                    @input="open = true"
+                                    x-on:focus="open = true"
+                                    x-on:input="open = true"
                                     :placeholder="selectedLabel || 'Search or select asset type...'"
                                     autocomplete="off"
-                                    class="w-full text-xs rounded-xl border border-surface-border pl-3 pr-8 py-2 bg-surface-canvas text-content-heading placeholder:text-content-muted focus:bg-surface-card focus:outline-none focus:ring-4 focus:ring-brand-primary/15 focus:border-brand-primary transition"
+                                    aria-expanded="false"
+                                    aria-haspopup="listbox"
+                                    x-bind:aria-expanded="open ? 'true' : 'false'"
+                                    class="w-full text-xs rounded-xl border pl-3 pr-8 py-2 bg-surface-canvas text-content-heading placeholder:text-content-muted focus:bg-surface-card focus:outline-none focus:ring-4 focus:ring-brand-primary/15 focus:border-brand-primary transition @error('asset_type_id') border-brand-secondary @else border-surface-border @enderror"
                                 >
                                 <button
                                     type="button"
-                                    x-show="selectedId || query"
-                                    @click="clearSelection()"
+                                    x-show="selectedId !== null || query.length > 0"
+                                    x-cloak
+                                    x-on:click="clearSelection()"
                                     aria-label="Clear selected asset type"
-                                    class="absolute right-2.5 top-2 text-content-muted hover:text-content-heading text-xs cursor-pointer"
+                                    class="absolute right-2.5 top-2 text-content-muted hover:text-content-heading text-xs cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
                                 >&times;</button>
                             </div>
 
-                            <p x-show="selectedLabel && !open" class="text-[11px] text-brand-primary font-medium mt-1">
+                            <p x-show="selectedLabel && !open" x-cloak class="text-[11px] text-brand-primary font-medium mt-1">
                                 Selected: <span x-text="selectedLabel"></span>
                             </p>
 
                             <div
                                 x-show="open"
-                                x-transition
+                                x-cloak
                                 role="listbox"
                                 aria-label="Asset types"
-                                class="mt-1.5 max-h-48 overflow-y-auto rounded-xl border border-surface-border bg-surface-card shadow-lg divide-y divide-surface-border/60 z-20"
+                                class="absolute z-30 mt-1.5 w-full max-h-48 overflow-y-auto rounded-xl border border-surface-border bg-surface-card shadow-lg divide-y divide-surface-border/60"
                             >
                                 <template x-for="opt in filtered" :key="opt.id">
                                     <button
                                         type="button"
-                                        @click="choose(opt)"
+                                        role="option"
+                                        x-bind:aria-selected="(Number(selectedId) === Number(opt.id)).toString()"
+                                        x-on:click="choose(opt)"
                                         :class="Number(selectedId) === Number(opt.id) ? 'bg-brand-tint-light text-brand-primary font-semibold' : 'text-content-heading hover:bg-surface-canvas'"
                                         class="w-full text-left px-3 py-2 text-xs transition-colors cursor-pointer flex items-center justify-between"
                                     >
@@ -381,7 +398,7 @@
                             type="number"
                             min="1"
                             max="365"
-                            class="w-full text-xs font-mono rounded-xl border border-surface-border px-3 py-2 bg-surface-canvas text-content-heading focus:bg-surface-card focus:outline-none focus:ring-4 focus:ring-brand-primary/15 focus:border-brand-primary transition"
+                            class="w-full text-xs font-mono rounded-xl border px-3 py-2 bg-surface-canvas text-content-heading focus:bg-surface-card focus:outline-none focus:ring-4 focus:ring-brand-primary/15 focus:border-brand-primary transition @error('lost_after_days') border-brand-secondary @else border-surface-border @enderror"
                         >
                         <p class="text-[11px] text-content-muted mt-1">
                             Daily fine equals <span class="font-medium text-content-heading">Item Unit Price &divide; Lost After Days</span>. Passing this overdue threshold marks the item as <span class="font-medium text-content-heading">Lost</span>.
@@ -415,7 +432,9 @@
     {{-- Student Loan Limit Modal --}}
     @if ($showLimitModal)
         <div
-            @keydown.escape.window="$wire.closeLimitModal()"
+            wire:key="cp-limit-modal-{{ $limit_id ?? 'new' }}"
+            x-data
+            x-on:keydown.escape.window="$wire.closeLimitModal()"
             class="fixed inset-0 z-50 flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
@@ -459,7 +478,7 @@
                                 type="number"
                                 min="1"
                                 max="20"
-                                class="w-full text-xs font-mono rounded-xl border border-surface-border px-3 py-2 bg-surface-canvas text-content-heading focus:bg-surface-card focus:outline-none focus:ring-4 focus:ring-brand-primary/15 focus:border-brand-primary transition"
+                                class="w-full text-xs font-mono rounded-xl border px-3 py-2 bg-surface-canvas text-content-heading focus:bg-surface-card focus:outline-none focus:ring-4 focus:ring-brand-primary/15 focus:border-brand-primary transition @error('max_borrow_limit') border-brand-secondary @else border-surface-border @enderror"
                             >
                             @error('max_borrow_limit') <span class="text-[11px] text-brand-secondary mt-1 block font-medium">{{ $message }}</span> @enderror
                         </div>
@@ -474,7 +493,7 @@
                                 type="number"
                                 min="1"
                                 max="60"
-                                class="w-full text-xs font-mono rounded-xl border border-surface-border px-3 py-2 bg-surface-canvas text-content-heading focus:bg-surface-card focus:outline-none focus:ring-4 focus:ring-brand-primary/15 focus:border-brand-primary transition"
+                                class="w-full text-xs font-mono rounded-xl border px-3 py-2 bg-surface-canvas text-content-heading focus:bg-surface-card focus:outline-none focus:ring-4 focus:ring-brand-primary/15 focus:border-brand-primary transition @error('loan_duration_days') border-brand-secondary @else border-surface-border @enderror"
                             >
                             @error('loan_duration_days') <span class="text-[11px] text-brand-secondary mt-1 block font-medium">{{ $message }}</span> @enderror
                         </div>
@@ -506,7 +525,9 @@
     {{-- Delete Confirmation Modal --}}
     @if ($showDeleteModal)
         <div
-            @keydown.escape.window="$wire.closeDeleteModal()"
+            wire:key="cp-delete-modal-{{ $policyIdBeingDeleted ?? 'none' }}"
+            x-data
+            x-on:keydown.escape.window="$wire.closeDeleteModal()"
             class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"

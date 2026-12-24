@@ -322,7 +322,7 @@ class PatronsTab extends Component
         $schoolId = $this->toLowerTrim($this->p_school_id);
         $rfidTag = $this->toLowerTrim($this->p_rfid_tag);
         $email = $this->toLowerTrim($this->p_email);
-        $contactNumber = $this->toLowerTrim($this->p_contact_number);
+        $contactNumber = preg_replace('/\D+/', '', (string) $this->p_contact_number) ?? '';
         $address = $this->toLowerTrim($this->p_address);
         $status = $this->toLowerTrim($this->p_status) ?: 'active';
 
@@ -347,7 +347,7 @@ class PatronsTab extends Component
             'p_strand_id'      => [$isSeniorHigh ? 'required' : 'nullable', 'exists:strands,id'],
             'p_adviser_id'     => [$isStudent ? 'required' : 'nullable', 'exists:advisers,id'],
             'p_email'          => ['required', 'email', 'max:100', Rule::unique('patrons', 'email')->ignore($this->patronIdBeingEdited)],
-            'p_contact_number' => ['required', 'string', 'max:20', Rule::unique('patrons', 'contact_number')->ignore($this->patronIdBeingEdited)],
+            'p_contact_number' => ['required', 'digits_between:10,15', Rule::unique('patrons', 'contact_number')->ignore($this->patronIdBeingEdited)],
             'p_address'        => ['required', 'string', 'max:255'],
             'p_status'         => ['required', 'in:active,inactive,suspended'],
         ];
@@ -477,17 +477,15 @@ class PatronsTab extends Component
         $this->reset(['idBeingDeleted']);
     }
 
-    private function validateExportFilters(): void
+    private function validateExportFilters(): string
     {
-        $rules = [
-            'search' => ['nullable', 'string', 'max:100'],
-        ];
+        $validated = $this->validate(
+            ['search' => ['nullable', 'string', 'max:100']],
+            [],
+            ['search' => 'Search Keyword']
+        );
 
-        $attributes = [
-            'search' => 'Search Keyword',
-        ];
-
-        $this->validate($rules, [], $attributes);
+        return $this->toLowerTrim($validated['search'] ?? '');
     }
 
     public function exportExcel(): ?BinaryFileResponse
@@ -496,13 +494,13 @@ class PatronsTab extends Component
             return null;
         }
 
-        $this->validateExportFilters();
+        $term = $this->validateExportFilters();
 
         try {
             $filename = 'patrons-export-' . now()->format('Y-m-d-His') . '.xlsx';
 
             return Excel::download(
-                new PatronsExcelExport($this->toLowerTrim($this->search)),
+                new PatronsExcelExport($term),
                 $filename
             );
         } catch (Throwable $e) {
@@ -519,14 +517,14 @@ class PatronsTab extends Component
             return null;
         }
 
-        $this->validateExportFilters();
+        $term = $this->validateExportFilters();
 
         try {
             $patrons = $this->patronsQuery()->get();
 
             $pdf = Pdf::loadView('pdf.patrons-report', [
                 'patrons' => $patrons,
-                'search'  => $this->toLowerTrim($this->search),
+                'search'  => $term,
             ])->setPaper('a4', 'landscape');
 
             $filename = 'patrons-report-' . now()->format('Y-m-d-His') . '.pdf';

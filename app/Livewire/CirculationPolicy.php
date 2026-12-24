@@ -7,17 +7,21 @@ use App\Models\AssetType;
 use App\Models\CirculationPenalty;
 use App\Models\PatronType;
 use App\Models\PolicyLoanLimit;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
 use Throwable;
@@ -28,7 +32,9 @@ class CirculationPolicy extends Component
 {
     use SanitizesInputs, WithPagination;
 
+    #[Url(as: 'tab')]
     public string $activeTab = 'circulation';
+
     public int $perPage = 10;
 
     // Circulation Policy Properties
@@ -53,7 +59,23 @@ class CirculationPolicy extends Component
 
     public function mount(): void
     {
+        $this->normalizeActiveTab();
         $this->resolveStudentPatronType();
+    }
+
+    public function updatedActiveTab(): void
+    {
+        $this->normalizeActiveTab();
+        $this->resetPage('policiesPage');
+        $this->search = '';
+        $this->resetValidation();
+    }
+
+    private function normalizeActiveTab(): void
+    {
+        if (! in_array($this->activeTab, ['circulation', 'limits'], true)) {
+            $this->activeTab = 'circulation';
+        }
     }
 
     private function ensureAuthorized(): bool
@@ -87,10 +109,13 @@ class CirculationPolicy extends Component
     private function resolveStudentPatronType(): void
     {
         try {
-            $studentType = PatronType::where('name', $this->likeOperator(), '%student%')->first();
+            $studentType = PatronType::query()
+                ->where('name', $this->likeOperator(), '%student%')
+                ->first();
+
             if ($studentType) {
-                $this->patron_type_id = $studentType->id;
-                $this->limit_patron_type_id = $studentType->id;
+                $this->patron_type_id = (int) $studentType->id;
+                $this->limit_patron_type_id = (int) $studentType->id;
                 $this->studentTypeName = $this->toLowerTrim($studentType->name) ?: 'student';
             }
         } catch (Throwable $e) {
@@ -99,12 +124,13 @@ class CirculationPolicy extends Component
         }
     }
 
-    private function studentLoanLimitQuery()
+    private function studentLoanLimitQuery(): Builder
     {
         $like = $this->likeOperator();
 
-        return PolicyLoanLimit::with('patronType')
-            ->whereHas('patronType', fn ($q) => $q->where('name', $like, '%student%'));
+        return PolicyLoanLimit::query()
+            ->with('patronType')
+            ->whereHas('patronType', fn (Builder $q) => $q->where('name', $like, '%student%'));
     }
 
     public function updatedSearch(): void
@@ -127,9 +153,7 @@ class CirculationPolicy extends Component
         }
 
         $this->activeTab = $tab;
-        $this->resetPage('policiesPage');
-        $this->search = '';
-        $this->resetValidation();
+        $this->updatedActiveTab();
     }
 
     protected function messages(): array
@@ -166,11 +190,11 @@ class CirculationPolicy extends Component
 
         try {
             $this->resetValidation();
-            $policy = CirculationPenalty::with('patronType')->findOrFail($id);
+            $policy = CirculationPenalty::query()->with('patronType')->findOrFail($id);
 
-            $this->policy_id = $policy->id;
-            $this->patron_type_id = $policy->patron_type_id;
-            $this->asset_type_id = $policy->asset_type_id;
+            $this->policy_id = (int) $policy->id;
+            $this->patron_type_id = (int) $policy->patron_type_id;
+            $this->asset_type_id = (int) $policy->asset_type_id;
             $this->lost_after_days = (int) $policy->lost_after_days;
 
             if ($policy->patronType?->name) {
@@ -179,7 +203,7 @@ class CirculationPolicy extends Component
 
             $this->isEditing = true;
             $this->showModal = true;
-        } catch (ModelNotFoundException $e) {
+        } catch (ModelNotFoundException) {
             $this->dispatch('toast', message: 'The selected policy rule could not be found.', type: 'error');
         } catch (Throwable $e) {
             Log::error('CirculationPolicy editPolicy error', ['message' => $e->getMessage()]);
@@ -198,12 +222,12 @@ class CirculationPolicy extends Component
             $this->resolveStudentPatronType();
 
             $limit = $id
-                ? $this->studentLoanLimitQuery()->where('id', $id)->first()
+                ? $this->studentLoanLimitQuery()->whereKey($id)->first()
                 : $this->studentLoanLimitQuery()->first();
 
             if ($limit) {
-                $this->limit_id = $limit->id;
-                $this->limit_patron_type_id = $limit->patron_type_id;
+                $this->limit_id = (int) $limit->id;
+                $this->limit_patron_type_id = (int) $limit->patron_type_id;
                 $this->max_borrow_limit = (int) $limit->max_borrow_limit;
                 $this->loan_duration_days = (int) $limit->loan_duration_days;
 
@@ -238,59 +262,74 @@ class CirculationPolicy extends Component
         }
 
         if ($this->activeTab === 'limits') {
-            $this->limit_patron_type_id = $this->patron_type_id;
-            $this->cleanFields(['limit_patron_type_id', 'max_borrow_limit', 'loan_duration_days']);
-
-            $rules = [
-                'limit_patron_type_id' => ['required', 'integer', 'exists:patron_types,id'],
-                'max_borrow_limit'     => ['required', 'integer', 'min:1', 'max:20'],
-                'loan_duration_days'   => ['required', 'integer', 'min:1', 'max:60'],
-            ];
-
-            $attributes = [
-                'limit_patron_type_id' => 'patron type',
-                'max_borrow_limit'     => 'max borrow limit',
-                'loan_duration_days'   => 'loan duration',
-            ];
-
-            $validated = $this->validate($rules, $this->messages(), $attributes);
-
-            try {
-                $wasExisting = false;
-
-                DB::transaction(function () use ($validated, &$wasExisting): void {
-                    $existingLimit = $this->studentLoanLimitQuery()->lockForUpdate()->first();
-                    $wasExisting = (bool) $existingLimit;
-
-                    PolicyLoanLimit::updateOrCreate(
-                        ['patron_type_id' => (int) $this->patron_type_id],
-                        [
-                            'max_borrow_limit'   => (int) $validated['max_borrow_limit'],
-                            'loan_duration_days' => (int) $validated['loan_duration_days'],
-                        ]
-                    );
-                });
-            } catch (QueryException $e) {
-                Log::error('PolicyLoanLimit save database error', ['message' => $e->getMessage()]);
-                $this->dispatch('toast', message: 'Database error occurred while saving student loan limit.', type: 'error');
-
-                return;
-            } catch (Throwable $e) {
-                Log::error('PolicyLoanLimit save error', ['message' => $e->getMessage()]);
-                $this->dispatch('toast', message: 'Unexpected error occurred while saving student loan limit.', type: 'error');
-
-                return;
-            }
-
-            $message = $wasExisting
-                ? 'Student loan limit updated successfully.'
-                : 'Student loan limit created successfully.';
-            $this->closeLimitModal();
-            $this->dispatch('toast', message: $message, type: 'success');
+            $this->saveLoanLimit();
 
             return;
         }
 
+        $this->savePenaltyRule();
+    }
+
+    private function saveLoanLimit(): void
+    {
+        $this->limit_patron_type_id = (int) $this->patron_type_id;
+        $this->cleanFields(['limit_patron_type_id', 'max_borrow_limit', 'loan_duration_days']);
+
+        $rules = [
+            'limit_patron_type_id' => ['required', 'integer', 'exists:patron_types,id'],
+            'max_borrow_limit'     => ['required', 'integer', 'min:1', 'max:20'],
+            'loan_duration_days'   => ['required', 'integer', 'min:1', 'max:60'],
+        ];
+
+        $attributes = [
+            'limit_patron_type_id' => 'patron type',
+            'max_borrow_limit'     => 'max borrow limit',
+            'loan_duration_days'   => 'loan duration',
+        ];
+
+        $validated = $this->validate($rules, $this->messages(), $attributes);
+
+        try {
+            $wasExisting = false;
+
+            DB::transaction(function () use ($validated, &$wasExisting): void {
+                $existingLimit = $this->studentLoanLimitQuery()->lockForUpdate()->first();
+                $wasExisting = (bool) $existingLimit;
+
+                PolicyLoanLimit::query()->updateOrCreate(
+                    ['patron_type_id' => (int) $this->patron_type_id],
+                    [
+                        'max_borrow_limit'   => (int) $validated['max_borrow_limit'],
+                        'loan_duration_days' => (int) $validated['loan_duration_days'],
+                    ]
+                );
+            });
+        } catch (ValidationException $e) {
+            $firstError = collect($e->errors())->flatten()->first();
+            $this->dispatch('toast', message: $firstError ?? 'Please check the loan limit fields.', type: 'error');
+            throw $e;
+        } catch (QueryException $e) {
+            Log::error('PolicyLoanLimit save database error', ['message' => $e->getMessage()]);
+            $this->dispatch('toast', message: 'Database error occurred while saving student loan limit.', type: 'error');
+
+            return;
+        } catch (Throwable $e) {
+            Log::error('PolicyLoanLimit save error', ['message' => $e->getMessage()]);
+            $this->dispatch('toast', message: 'Unexpected error occurred while saving student loan limit.', type: 'error');
+
+            return;
+        }
+
+        $message = $wasExisting
+            ? 'Student loan limit updated successfully.'
+            : 'Student loan limit created successfully.';
+
+        $this->closeLimitModal();
+        $this->dispatch('toast', message: $message, type: 'success');
+    }
+
+    private function savePenaltyRule(): void
+    {
         $this->cleanFields(['patron_type_id', 'asset_type_id', 'lost_after_days']);
 
         $patronTypeId = (int) ($this->patron_type_id ?? 0);
@@ -317,7 +356,7 @@ class CirculationPolicy extends Component
         $validated = $this->validate($rules, $this->messages(), $attributes);
 
         $payload = [
-            'patron_type_id'  => (int) ($this->patron_type_id ?? $validated['patron_type_id']),
+            'patron_type_id'  => $patronTypeId,
             'asset_type_id'   => (int) $validated['asset_type_id'],
             'lost_after_days' => (int) $validated['lost_after_days'],
         ];
@@ -337,6 +376,15 @@ class CirculationPolicy extends Component
             $message = $isUpdate
                 ? 'Penalty rule updated successfully.'
                 : 'Penalty rule created successfully.';
+        } catch (UniqueConstraintViolationException) {
+            $this->dispatch('toast', message: 'A penalty rule already exists for this asset type.', type: 'error');
+            throw ValidationException::withMessages([
+                'asset_type_id' => 'A penalty rule already exists for this asset type under the selected patron type.',
+            ]);
+        } catch (ValidationException $e) {
+            $firstError = collect($e->errors())->flatten()->first();
+            $this->dispatch('toast', message: $firstError ?? 'Please check the penalty rule fields.', type: 'error');
+            throw $e;
         } catch (QueryException $e) {
             Log::error('CirculationPolicy save database error', ['message' => $e->getMessage()]);
             $this->dispatch('toast', message: 'A rule for this asset type already exists or a database error occurred.', type: 'error');
@@ -372,6 +420,12 @@ class CirculationPolicy extends Component
     public function deletePolicy(): void
     {
         if (! $this->ensureAuthorized()) {
+            return;
+        }
+
+        if (! $this->policyIdBeingDeleted) {
+            $this->closeDeleteModal();
+
             return;
         }
 
@@ -446,16 +500,17 @@ class CirculationPolicy extends Component
             $limit = $this->studentLoanLimitQuery()->first();
 
             if ($this->activeTab === 'circulation') {
-                $policies = CirculationPenalty::with(['patronType', 'assetType'])
-                    ->whereHas('patronType', fn ($q) => $q->where('name', $like, '%student%'))
-                    ->when($searchTerm !== '', function ($query) use ($searchTerm, $like) {
-                        $query->whereHas('assetType', fn ($a) => $a->where('name', $like, "%{$searchTerm}%"));
+                $policies = CirculationPenalty::query()
+                    ->with(['patronType', 'assetType'])
+                    ->whereHas('patronType', fn (Builder $q) => $q->where('name', $like, '%student%'))
+                    ->when($searchTerm !== '', function (Builder $query) use ($searchTerm, $like): void {
+                        $query->whereHas('assetType', fn (Builder $a) => $a->where('name', $like, "%{$searchTerm}%"));
                     })
                     ->latest()
                     ->paginate($this->perPage, ['*'], 'policiesPage');
             }
 
-            $assetTypes = AssetType::orderBy('name')->get(['id', 'name']);
+            $assetTypes = AssetType::query()->orderBy('name')->get(['id', 'name']);
         } catch (Throwable $e) {
             Log::error('CirculationPolicy render error', ['message' => $e->getMessage()]);
         }

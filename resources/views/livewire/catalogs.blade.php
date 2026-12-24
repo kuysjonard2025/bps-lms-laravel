@@ -284,294 +284,158 @@
                         </div>
                     </div>
 
-                    {{-- Searchable Combobox Row 1: Author & Asset Type --}}
+                    @php
+                        $comboboxConfigs = [
+                            [
+                                'label'       => 'Author',
+                                'placeholder' => 'Select Author',
+                                'searchLabel' => 'Type to search all authors...',
+                                'emptyText'   => 'No authors found.',
+                                'model'       => 'author_id',
+                                'items'       => $authors,
+                                'error'       => 'author_id',
+                            ],
+                            [
+                                'label'       => 'Asset Type',
+                                'placeholder' => 'Select Asset Type',
+                                'searchLabel' => 'Type to search all asset types...',
+                                'emptyText'   => 'No asset types found.',
+                                'model'       => 'asset_type_id',
+                                'items'       => $assetTypes,
+                                'error'       => 'asset_type_id',
+                            ],
+                            [
+                                'label'       => 'Publisher',
+                                'placeholder' => 'Select Publisher',
+                                'searchLabel' => 'Type to search all publishers...',
+                                'emptyText'   => 'No publishers found.',
+                                'model'       => 'publisher_id',
+                                'items'       => $publishers,
+                                'error'       => 'publisher_id',
+                            ],
+                            [
+                                'label'       => 'General Reference',
+                                'placeholder' => 'Select General Reference',
+                                'searchLabel' => 'Type to search all references...',
+                                'emptyText'   => 'No references found.',
+                                'model'       => 'general_reference_id',
+                                'items'       => $generalReferences,
+                                'error'       => 'general_reference_id',
+                            ],
+                        ];
+                    @endphp
+
+                    {{-- Searchable Combobox Rows (All Records, Scrollable) --}}
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                        {{-- Author Dropdown Combobox --}}
-                        <div
-                            x-data="{
-                                open: false,
-                                search: '',
-                                selected: @entangle('author_id'),
-                                items: {{ Js::from($authors) }},
-                                get selectedName() {
-                                    const found = this.items.find(i => i.id == this.selected);
-                                    return found ? found.name : 'Select Author';
-                                },
-                                get filtered() {
-                                    if (!this.search) return this.items;
-                                    return this.items.filter(i => i.name.toLowerCase().includes(this.search.toLowerCase()));
-                                },
-                                select(item) {
-                                    this.selected = item.id;
-                                    this.open = false;
-                                    this.search = '';
-                                }
-                            }"
-                            @click.outside="open = false; search = '';"
-                            class="relative"
-                        >
-                            <label class="block text-xs font-semibold text-content-heading mb-1">
-                                Author <span class="text-brand-secondary">*</span>
-                            </label>
-
-                            <button
-                                type="button"
-                                @click="open = !open"
-                                class="w-full text-left text-xs rounded-xl border border-surface-border p-2.5 bg-surface-canvas text-content-heading flex items-center justify-between focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition cursor-pointer"
-                            >
-                                <span :class="{ 'text-content-muted': !selected }" x-text="selectedName"></span>
-                                <x-heroicon-o-chevron-down class="w-4 h-4 text-content-muted transition-transform" ::class="{ 'rotate-180': open }" aria-hidden="true" />
-                            </button>
-
+                        @foreach ($comboboxConfigs as $combo)
                             <div
-                                x-show="open"
-                                x-cloak
-                                class="absolute z-30 mt-1 w-full rounded-2xl bg-surface-card p-3 shadow-xl border border-surface-border space-y-2"
+                                wire:key="combo-{{ $combo['model'] }}"
+                                x-data="{
+                                    open: false,
+                                    search: '',
+                                    selected: @entangle($combo['model']),
+                                    items: {{ Js::from($combo['items']) }},
+                                    get selectedName() {
+                                        const found = this.items.find(i => i.id == this.selected);
+                                        return found ? found.name : @js($combo['placeholder']);
+                                    },
+                                    get filtered() {
+                                        const term = this.search.trim().toLowerCase();
+                                        if (!term) return this.items;
+                                        return this.items.filter(i => i.name.toLowerCase().includes(term));
+                                    },
+                                    select(item) {
+                                        this.selected = item.id;
+                                        this.open = false;
+                                        this.search = '';
+                                    },
+                                    clearSelection() {
+                                        this.selected = null;
+                                        this.search = '';
+                                    }
+                                }"
+                                @click.outside="open = false; search = '';"
+                                @keydown.escape.stop="open = false; search = '';"
+                                class="relative"
                             >
-                                <input
-                                    type="text"
-                                    x-model="search"
-                                    x-ref="searchInput"
-                                    @input.stop
-                                    placeholder="Type to search author..."
-                                    class="w-full text-xs rounded-xl border border-surface-border p-2.5 bg-surface-canvas text-content-heading placeholder:text-content-muted focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition"
-                                    x-init="$watch('open', value => { if (value) setTimeout(() => $refs.searchInput.focus(), 50) })"
+                                <div class="flex items-center justify-between mb-1">
+                                    <label class="block text-xs font-semibold text-content-heading">
+                                        {{ $combo['label'] }} <span class="text-brand-secondary">*</span>
+                                    </label>
+                                    <span class="text-[10px] text-content-muted font-medium" x-text="items.length + ' total'"></span>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    @click="open = !open"
+                                    :aria-expanded="open.toString()"
+                                    class="w-full text-left text-xs rounded-xl border border-surface-border p-2.5 bg-surface-canvas text-content-heading flex items-center justify-between gap-2 focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition cursor-pointer"
                                 >
-                                <div class="max-h-44 overflow-y-auto space-y-0.5">
-                                    <template x-for="item in filtered" :key="item.id">
-                                        <button
-                                            type="button"
-                                            @click="select(item)"
-                                            class="w-full text-left px-3 py-2 text-xs rounded-lg hover:bg-brand-tint-light hover:text-brand-primary flex items-center justify-between cursor-pointer transition-colors"
-                                            :class="{ 'bg-brand-tint-light font-semibold text-brand-primary': selected == item.id }"
+                                    <span class="truncate" :class="{ 'text-content-muted': !selected }" x-text="selectedName"></span>
+                                    <x-heroicon-o-chevron-down class="w-4 h-4 text-content-muted shrink-0 transition-transform" ::class="{ 'rotate-180': open }" aria-hidden="true" />
+                                </button>
+
+                                <div
+                                    x-show="open"
+                                    x-cloak
+                                    class="absolute z-30 mt-1 w-full rounded-2xl bg-surface-card shadow-xl border border-surface-border overflow-hidden"
+                                >
+                                    <div class="p-2.5 border-b border-surface-border/70 bg-surface-canvas/70 space-y-1.5">
+                                        <input
+                                            type="text"
+                                            x-model="search"
+                                            x-ref="searchInput"
+                                            @input.stop
+                                            placeholder="{{ $combo['searchLabel'] }}"
+                                            class="w-full text-xs rounded-xl border border-surface-border px-2.5 py-2 bg-surface-card text-content-heading placeholder:text-content-muted focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition"
+                                            x-init="$watch('open', value => { if (value) setTimeout(() => $refs.searchInput.focus(), 40) })"
                                         >
-                                            <span x-text="item.name"></span>
-                                            <x-heroicon-o-check x-show="selected == item.id" class="w-3.5 h-3.5 text-brand-primary shrink-0" aria-hidden="true" />
-                                        </button>
-                                    </template>
-                                    <div x-show="filtered.length === 0" class="px-3 py-3 text-xs text-content-muted text-center italic">
-                                        No authors found.
+                                        <div class="flex items-center justify-between px-1 text-[10px] text-content-muted">
+                                            <span x-text="filtered.length + ' matching'"></span>
+                                            <div class="flex items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    x-show="search.length > 0"
+                                                    @click="search = ''"
+                                                    class="text-brand-primary hover:underline font-medium cursor-pointer"
+                                                >
+                                                    Reset filter
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    x-show="selected"
+                                                    @click="clearSelection()"
+                                                    class="text-brand-secondary hover:underline font-medium cursor-pointer"
+                                                >
+                                                    Clear
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="max-h-56 overflow-y-auto overscroll-contain p-1.5 space-y-0.5">
+                                        <template x-for="item in filtered" :key="item.id">
+                                            <button
+                                                type="button"
+                                                @click="select(item)"
+                                                class="w-full text-left px-3 py-2 text-xs rounded-lg hover:bg-brand-tint-light hover:text-brand-primary flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                                                :class="{ 'bg-brand-tint-light font-semibold text-brand-primary': selected == item.id }"
+                                            >
+                                                <span class="truncate" x-text="item.name"></span>
+                                                <x-heroicon-o-check x-show="selected == item.id" class="w-3.5 h-3.5 text-brand-primary shrink-0" aria-hidden="true" />
+                                            </button>
+                                        </template>
+                                        <div x-show="filtered.length === 0" class="px-3 py-4 text-xs text-content-muted text-center italic">
+                                            {{ $combo['emptyText'] }}
+                                        </div>
                                     </div>
                                 </div>
+
+                                @error($combo['error'])
+                                    <span class="text-[11px] text-brand-secondary mt-1 block font-medium">{{ $message }}</span>
+                                @enderror
                             </div>
-                            @error('author_id') <span class="text-[11px] text-brand-secondary mt-1 block font-medium">{{ $message }}</span> @enderror
-                        </div>
-
-                        {{-- Asset Type Dropdown Combobox --}}
-                        <div
-                            x-data="{
-                                open: false,
-                                search: '',
-                                selected: @entangle('asset_type_id'),
-                                items: {{ Js::from($assetTypes) }},
-                                get selectedName() {
-                                    const found = this.items.find(i => i.id == this.selected);
-                                    return found ? found.name : 'Select Asset Type';
-                                },
-                                get filtered() {
-                                    if (!this.search) return this.items;
-                                    return this.items.filter(i => i.name.toLowerCase().includes(this.search.toLowerCase()));
-                                },
-                                select(item) {
-                                    this.selected = item.id;
-                                    this.open = false;
-                                    this.search = '';
-                                }
-                            }"
-                            @click.outside="open = false; search = '';"
-                            class="relative"
-                        >
-                            <label class="block text-xs font-semibold text-content-heading mb-1">
-                                Asset Type <span class="text-brand-secondary">*</span>
-                            </label>
-
-                            <button
-                                type="button"
-                                @click="open = !open"
-                                class="w-full text-left text-xs rounded-xl border border-surface-border p-2.5 bg-surface-canvas text-content-heading flex items-center justify-between focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition cursor-pointer"
-                            >
-                                <span :class="{ 'text-content-muted': !selected }" x-text="selectedName"></span>
-                                <x-heroicon-o-chevron-down class="w-4 h-4 text-content-muted transition-transform" ::class="{ 'rotate-180': open }" aria-hidden="true" />
-                            </button>
-
-                            <div
-                                x-show="open"
-                                x-cloak
-                                class="absolute z-30 mt-1 w-full rounded-2xl bg-surface-card p-3 shadow-xl border border-surface-border space-y-2"
-                            >
-                                <input
-                                    type="text"
-                                    x-model="search"
-                                    x-ref="searchInput"
-                                    @input.stop
-                                    placeholder="Type to search asset type..."
-                                    class="w-full text-xs rounded-xl border border-surface-border p-2.5 bg-surface-canvas text-content-heading placeholder:text-content-muted focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition"
-                                    x-init="$watch('open', value => { if (value) setTimeout(() => $refs.searchInput.focus(), 50) })"
-                                >
-                                <div class="max-h-44 overflow-y-auto space-y-0.5">
-                                    <template x-for="item in filtered" :key="item.id">
-                                        <button
-                                            type="button"
-                                            @click="select(item)"
-                                            class="w-full text-left px-3 py-2 text-xs rounded-lg hover:bg-brand-tint-light hover:text-brand-primary flex items-center justify-between cursor-pointer transition-colors"
-                                            :class="{ 'bg-brand-tint-light font-semibold text-brand-primary': selected == item.id }"
-                                        >
-                                            <span x-text="item.name"></span>
-                                            <x-heroicon-o-check x-show="selected == item.id" class="w-3.5 h-3.5 text-brand-primary shrink-0" aria-hidden="true" />
-                                        </button>
-                                    </template>
-                                    <div x-show="filtered.length === 0" class="px-3 py-3 text-xs text-content-muted text-center italic">
-                                        No asset types found.
-                                    </div>
-                                </div>
-                            </div>
-                            @error('asset_type_id') <span class="text-[11px] text-brand-secondary mt-1 block font-medium">{{ $message }}</span> @enderror
-                        </div>
-                    </div>
-
-                    {{-- Searchable Combobox Row 2: Publisher & General Reference --}}
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                        {{-- Publisher Dropdown Combobox --}}
-                        <div
-                            x-data="{
-                                open: false,
-                                search: '',
-                                selected: @entangle('publisher_id'),
-                                items: {{ Js::from($publishers) }},
-                                get selectedName() {
-                                    const found = this.items.find(i => i.id == this.selected);
-                                    return found ? found.name : 'Select Publisher';
-                                },
-                                get filtered() {
-                                    if (!this.search) return this.items;
-                                    return this.items.filter(i => i.name.toLowerCase().includes(this.search.toLowerCase()));
-                                },
-                                select(item) {
-                                    this.selected = item.id;
-                                    this.open = false;
-                                    this.search = '';
-                                }
-                            }"
-                            @click.outside="open = false; search = '';"
-                            class="relative"
-                        >
-                            <label class="block text-xs font-semibold text-content-heading mb-1">
-                                Publisher <span class="text-brand-secondary">*</span>
-                            </label>
-
-                            <button
-                                type="button"
-                                @click="open = !open"
-                                class="w-full text-left text-xs rounded-xl border border-surface-border p-2.5 bg-surface-canvas text-content-heading flex items-center justify-between focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition cursor-pointer"
-                            >
-                                <span :class="{ 'text-content-muted': !selected }" x-text="selectedName"></span>
-                                <x-heroicon-o-chevron-down class="w-4 h-4 text-content-muted transition-transform" ::class="{ 'rotate-180': open }" aria-hidden="true" />
-                            </button>
-
-                            <div
-                                x-show="open"
-                                x-cloak
-                                class="absolute z-30 mt-1 w-full rounded-2xl bg-surface-card p-3 shadow-xl border border-surface-border space-y-2"
-                            >
-                                <input
-                                    type="text"
-                                    x-model="search"
-                                    x-ref="searchInput"
-                                    @input.stop
-                                    placeholder="Type to search publisher..."
-                                    class="w-full text-xs rounded-xl border border-surface-border p-2.5 bg-surface-canvas text-content-heading placeholder:text-content-muted focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition"
-                                    x-init="$watch('open', value => { if (value) setTimeout(() => $refs.searchInput.focus(), 50) })"
-                                >
-                                <div class="max-h-44 overflow-y-auto space-y-0.5">
-                                    <template x-for="item in filtered" :key="item.id">
-                                        <button
-                                            type="button"
-                                            @click="select(item)"
-                                            class="w-full text-left px-3 py-2 text-xs rounded-lg hover:bg-brand-tint-light hover:text-brand-primary flex items-center justify-between cursor-pointer transition-colors"
-                                            :class="{ 'bg-brand-tint-light font-semibold text-brand-primary': selected == item.id }"
-                                        >
-                                            <span x-text="item.name"></span>
-                                            <x-heroicon-o-check x-show="selected == item.id" class="w-3.5 h-3.5 text-brand-primary shrink-0" aria-hidden="true" />
-                                        </button>
-                                    </template>
-                                    <div x-show="filtered.length === 0" class="px-3 py-3 text-xs text-content-muted text-center italic">
-                                        No publishers found.
-                                    </div>
-                                </div>
-                            </div>
-                            @error('publisher_id') <span class="text-[11px] text-brand-secondary mt-1 block font-medium">{{ $message }}</span> @enderror
-                        </div>
-
-                        {{-- General Reference Dropdown Combobox --}}
-                        <div
-                            x-data="{
-                                open: false,
-                                search: '',
-                                selected: @entangle('general_reference_id'),
-                                items: {{ Js::from($generalReferences) }},
-                                get selectedName() {
-                                    const found = this.items.find(i => i.id == this.selected);
-                                    return found ? found.name : 'Select General Reference';
-                                },
-                                get filtered() {
-                                    if (!this.search) return this.items;
-                                    return this.items.filter(i => i.name.toLowerCase().includes(this.search.toLowerCase()));
-                                },
-                                select(item) {
-                                    this.selected = item.id;
-                                    this.open = false;
-                                    this.search = '';
-                                }
-                            }"
-                            @click.outside="open = false; search = '';"
-                            class="relative"
-                        >
-                            <label class="block text-xs font-semibold text-content-heading mb-1">
-                                General Reference <span class="text-brand-secondary">*</span>
-                            </label>
-
-                            <button
-                                type="button"
-                                @click="open = !open"
-                                class="w-full text-left text-xs rounded-xl border border-surface-border p-2.5 bg-surface-canvas text-content-heading flex items-center justify-between focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition cursor-pointer"
-                            >
-                                <span :class="{ 'text-content-muted': !selected }" x-text="selectedName"></span>
-                                <x-heroicon-o-chevron-down class="w-4 h-4 text-content-muted transition-transform" ::class="{ 'rotate-180': open }" aria-hidden="true" />
-                            </button>
-
-                            <div
-                                x-show="open"
-                                x-cloak
-                                class="absolute z-30 mt-1 w-full rounded-2xl bg-surface-card p-3 shadow-xl border border-surface-border space-y-2"
-                            >
-                                <input
-                                    type="text"
-                                    x-model="search"
-                                    x-ref="searchInput"
-                                    @input.stop
-                                    placeholder="Type to search reference..."
-                                    class="w-full text-xs rounded-xl border border-surface-border p-2.5 bg-surface-canvas text-content-heading placeholder:text-content-muted focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition"
-                                    x-init="$watch('open', value => { if (value) setTimeout(() => $refs.searchInput.focus(), 50) })"
-                                >
-                                <div class="max-h-44 overflow-y-auto space-y-0.5">
-                                    <template x-for="item in filtered" :key="item.id">
-                                        <button
-                                            type="button"
-                                            @click="select(item)"
-                                            class="w-full text-left px-3 py-2 text-xs rounded-lg hover:bg-brand-tint-light hover:text-brand-primary flex items-center justify-between cursor-pointer transition-colors"
-                                            :class="{ 'bg-brand-tint-light font-semibold text-brand-primary': selected == item.id }"
-                                        >
-                                            <span x-text="item.name"></span>
-                                            <x-heroicon-o-check x-show="selected == item.id" class="w-3.5 h-3.5 text-brand-primary shrink-0" aria-hidden="true" />
-                                        </button>
-                                    </template>
-                                    <div x-show="filtered.length === 0" class="px-3 py-3 text-xs text-content-muted text-center italic">
-                                        No references found.
-                                    </div>
-                                </div>
-                            </div>
-                            @error('general_reference_id') <span class="text-[11px] text-brand-secondary mt-1 block font-medium">{{ $message }}</span> @enderror
-                        </div>
+                        @endforeach
                     </div>
 
                     {{-- ISBN, Edition, Publication Year --}}

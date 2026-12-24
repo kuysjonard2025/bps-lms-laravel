@@ -14,7 +14,17 @@ class Registrations extends Component
     #[Url(as: 'tab')]
     public string $activeTab = 'users';
 
+    public function mount(): void
+    {
+        $this->normalizeActiveTab();
+    }
+
     public function updatedActiveTab(): void
+    {
+        $this->normalizeActiveTab();
+    }
+
+    private function normalizeActiveTab(): void
     {
         if (! in_array($this->activeTab, ['users', 'patrons'], true)) {
             $this->activeTab = 'users';

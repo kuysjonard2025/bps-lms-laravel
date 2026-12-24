@@ -134,7 +134,7 @@
                 }"
                 @click.outside="open = false; query = selectedLabel"
                 @keydown.escape.window="open = false; query = selectedLabel"
-                class="relative w-full sm:w-64"
+                class="relative w-full sm:w-72"
             >
                 <label for="section-grade-filter-input" class="sr-only">Filter sections by grade level</label>
                 <div class="relative flex items-center">
@@ -146,7 +146,8 @@
                         @input="open = true"
                         placeholder="All Grade Levels (type to filter)..."
                         autocomplete="off"
-                        class="w-full text-xs bg-surface-card text-content-heading placeholder:text-content-muted border border-surface-border rounded-xl pl-3 pr-14 py-2 focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition"
+                        :aria-expanded="open.toString()"
+                        class="w-full text-xs bg-surface-card text-content-heading placeholder:text-content-muted border border-surface-border rounded-xl pl-3 pr-16 py-2 focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition"
                     >
                     <button
                         type="button"
@@ -158,36 +159,51 @@
                     >&times;</button>
                     <button
                         type="button"
-                        @click="open = !open"
+                        @click="open = !open; if (open) { query = ''; $nextTick(() => $refs.gradeFilterSearch?.focus()); }"
                         aria-label="Toggle grade level options"
                         class="text-content-muted hover:text-content-heading pr-2.5 pl-1 cursor-pointer"
                     >
-                        <x-heroicon-m-chevron-down class="w-4 h-4" aria-hidden="true" />
+                        <x-heroicon-m-chevron-down class="w-4 h-4 transition-transform" ::class="{ 'rotate-180': open }" aria-hidden="true" />
                     </button>
                 </div>
 
                 <div
                     x-show="open"
                     x-cloak
-                    class="absolute right-0 mt-1 w-full max-h-56 overflow-y-auto rounded-xl border border-surface-border bg-surface-card shadow-lg z-30 py-1 text-xs"
+                    class="absolute right-0 mt-1 w-full rounded-2xl border border-surface-border bg-surface-card shadow-xl z-30 overflow-hidden text-xs"
                 >
-                    <button
-                        type="button"
-                        @click="clearSelection()"
-                        class="w-full px-3 py-2 text-left text-content-muted hover:bg-surface-canvas transition cursor-pointer"
-                    >
-                        All Grade Levels
-                    </button>
-                    <template x-for="opt in filteredOptions" :key="opt.id">
+                    <div class="p-2 border-b border-surface-border/70 bg-surface-canvas/70 flex items-center justify-between gap-2">
+                        <input
+                            type="text"
+                            x-ref="gradeFilterSearch"
+                            x-model="query"
+                            @input.stop
+                            placeholder="Filter grade levels..."
+                            class="w-full text-xs rounded-lg border border-surface-border px-2 py-1 bg-surface-card text-content-heading placeholder:text-content-muted focus:border-brand-primary outline-none"
+                        >
+                        <span class="text-[10px] text-content-muted shrink-0" x-text="filteredOptions.length + '/' + options.length"></span>
+                    </div>
+                    <div class="max-h-56 overflow-y-auto overscroll-contain p-1 space-y-0.5">
                         <button
                             type="button"
-                            @click="selectOption(opt)"
-                            :class="String(selectedId) === String(opt.id) ? 'bg-brand-tint-light text-brand-primary font-semibold' : 'text-content-heading hover:bg-surface-canvas'"
-                            class="w-full px-3 py-2 text-left transition cursor-pointer"
-                            x-text="opt.label"
-                        ></button>
-                    </template>
-                    <div x-show="filteredOptions.length === 0" class="px-3 py-2 text-content-muted">No matching grade levels</div>
+                            @click="clearSelection()"
+                            class="w-full px-3 py-2 text-left rounded-lg text-content-muted hover:bg-surface-canvas transition cursor-pointer"
+                        >
+                            All Grade Levels
+                        </button>
+                        <template x-for="opt in filteredOptions" :key="opt.id">
+                            <button
+                                type="button"
+                                @click="selectOption(opt)"
+                                :class="String(selectedId) === String(opt.id) ? 'bg-brand-tint-light text-brand-primary font-semibold' : 'text-content-heading hover:bg-surface-canvas'"
+                                class="w-full px-3 py-2 text-left rounded-lg flex items-center justify-between gap-2 transition cursor-pointer"
+                            >
+                                <span class="truncate" x-text="opt.label"></span>
+                                <x-heroicon-o-check x-show="String(selectedId) === String(opt.id)" class="w-3.5 h-3.5 text-brand-primary shrink-0" aria-hidden="true" />
+                            </button>
+                        </template>
+                        <div x-show="filteredOptions.length === 0" class="px-3 py-3 text-content-muted text-center italic">No matching grade levels</div>
+                    </div>
                 </div>
             </div>
         @elseif ($activeTab === 'advisers')
@@ -231,7 +247,7 @@
                 }"
                 @click.outside="open = false; query = selectedLabel"
                 @keydown.escape.window="open = false; query = selectedLabel"
-                class="relative w-full sm:w-64"
+                class="relative w-full sm:w-72"
             >
                 <label for="adviser-dept-filter-input" class="sr-only">Filter advisers by department</label>
                 <div class="relative flex items-center">
@@ -243,7 +259,8 @@
                         @input="open = true"
                         placeholder="All Departments (type to filter)..."
                         autocomplete="off"
-                        class="w-full text-xs bg-surface-card text-content-heading placeholder:text-content-muted border border-surface-border rounded-xl pl-3 pr-14 py-2 focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition"
+                        :aria-expanded="open.toString()"
+                        class="w-full text-xs bg-surface-card text-content-heading placeholder:text-content-muted border border-surface-border rounded-xl pl-3 pr-16 py-2 focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition"
                     >
                     <button
                         type="button"
@@ -255,36 +272,51 @@
                     >&times;</button>
                     <button
                         type="button"
-                        @click="open = !open"
+                        @click="open = !open; if (open) { query = ''; $nextTick(() => $refs.deptFilterSearch?.focus()); }"
                         aria-label="Toggle department options"
                         class="text-content-muted hover:text-content-heading pr-2.5 pl-1 cursor-pointer"
                     >
-                        <x-heroicon-m-chevron-down class="w-4 h-4" aria-hidden="true" />
+                        <x-heroicon-m-chevron-down class="w-4 h-4 transition-transform" ::class="{ 'rotate-180': open }" aria-hidden="true" />
                     </button>
                 </div>
 
                 <div
                     x-show="open"
                     x-cloak
-                    class="absolute right-0 mt-1 w-full max-h-56 overflow-y-auto rounded-xl border border-surface-border bg-surface-card shadow-lg z-30 py-1 text-xs"
+                    class="absolute right-0 mt-1 w-full rounded-2xl border border-surface-border bg-surface-card shadow-xl z-30 overflow-hidden text-xs"
                 >
-                    <button
-                        type="button"
-                        @click="clearSelection()"
-                        class="w-full px-3 py-2 text-left text-content-muted hover:bg-surface-canvas transition cursor-pointer"
-                    >
-                        All Departments
-                    </button>
-                    <template x-for="opt in filteredOptions" :key="opt.id">
+                    <div class="p-2 border-b border-surface-border/70 bg-surface-canvas/70 flex items-center justify-between gap-2">
+                        <input
+                            type="text"
+                            x-ref="deptFilterSearch"
+                            x-model="query"
+                            @input.stop
+                            placeholder="Filter departments..."
+                            class="w-full text-xs rounded-lg border border-surface-border px-2 py-1 bg-surface-card text-content-heading placeholder:text-content-muted focus:border-brand-primary outline-none"
+                        >
+                        <span class="text-[10px] text-content-muted shrink-0" x-text="filteredOptions.length + '/' + options.length"></span>
+                    </div>
+                    <div class="max-h-56 overflow-y-auto overscroll-contain p-1 space-y-0.5">
                         <button
                             type="button"
-                            @click="selectOption(opt)"
-                            :class="String(selectedId) === String(opt.id) ? 'bg-brand-tint-light text-brand-primary font-semibold' : 'text-content-heading hover:bg-surface-canvas'"
-                            class="w-full px-3 py-2 text-left transition cursor-pointer"
-                            x-text="opt.label"
-                        ></button>
-                    </template>
-                    <div x-show="filteredOptions.length === 0" class="px-3 py-2 text-content-muted">No matching departments</div>
+                            @click="clearSelection()"
+                            class="w-full px-3 py-2 text-left rounded-lg text-content-muted hover:bg-surface-canvas transition cursor-pointer"
+                        >
+                            All Departments
+                        </button>
+                        <template x-for="opt in filteredOptions" :key="opt.id">
+                            <button
+                                type="button"
+                                @click="selectOption(opt)"
+                                :class="String(selectedId) === String(opt.id) ? 'bg-brand-tint-light text-brand-primary font-semibold' : 'text-content-heading hover:bg-surface-canvas'"
+                                class="w-full px-3 py-2 text-left rounded-lg flex items-center justify-between gap-2 transition cursor-pointer"
+                            >
+                                <span class="truncate" x-text="opt.label"></span>
+                                <x-heroicon-o-check x-show="String(selectedId) === String(opt.id)" class="w-3.5 h-3.5 text-brand-primary shrink-0" aria-hidden="true" />
+                            </button>
+                        </template>
+                        <div x-show="filteredOptions.length === 0" class="px-3 py-3 text-content-muted text-center italic">No matching departments</div>
+                    </div>
                 </div>
             </div>
         @endif

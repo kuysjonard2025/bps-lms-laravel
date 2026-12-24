@@ -11,8 +11,10 @@ use App\Models\GeneralReference;
 use App\Models\Publisher;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\On;
@@ -67,6 +69,10 @@ class Catalogs extends Component
 
     public function exportExcel()
     {
+        if (! Auth::check()) {
+            abort(403);
+        }
+
         $fileName = 'catalogs-export-' . now()->format('Y-m-d') . '.xlsx';
 
         return Excel::download(new CatalogsExcelExport($this->search), $fileName);
@@ -74,6 +80,10 @@ class Catalogs extends Component
 
     public function exportPdf()
     {
+        if (! Auth::check()) {
+            abort(403);
+        }
+
         $catalogs = Catalog::with(['author', 'assetType', 'publisher', 'generalReference'])
             ->when(trim($this->search) !== '', fn ($query) => $query->search(trim($this->search)))
             ->latest()
@@ -280,15 +290,21 @@ class Catalogs extends Component
 
     public function saveCatalog(): void
     {
+        if (! Auth::check()) {
+            abort(403);
+        }
+
         $this->cleanFields(['title', 'call_number', 'isbn_issn', 'edition', 'description']);
 
         $this->author_id = blank($this->author_id) ? null : (int) $this->author_id;
         $this->asset_type_id = blank($this->asset_type_id) ? null : (int) $this->asset_type_id;
         $this->publisher_id = blank($this->publisher_id) ? null : (int) $this->publisher_id;
         $this->general_reference_id = blank($this->general_reference_id) ? null : (int) $this->general_reference_id;
-        $this->isbn_issn = blank($this->isbn_issn) ? null : $this->isbn_issn;
-        $this->edition = blank($this->edition) ? null : $this->edition;
-        $this->description = blank($this->description) ? null : $this->description;
+        $this->title = Str::lower(trim($this->title));
+        $this->call_number = Str::lower(trim($this->call_number));
+        $this->isbn_issn = blank($this->isbn_issn) ? null : Str::lower(trim($this->isbn_issn));
+        $this->edition = blank($this->edition) ? null : Str::lower(trim($this->edition));
+        $this->description = blank($this->description) ? null : Str::lower(trim($this->description));
 
         $validated = $this->validate($this->buildRules(), [], $this->validationAttributesMap());
 
@@ -332,6 +348,10 @@ class Catalogs extends Component
 
     public function confirmDelete(int $id): void
     {
+        if (! Auth::check()) {
+            abort(403);
+        }
+
         $catalog = Catalog::find($id);
 
         if (! $catalog) {
@@ -349,6 +369,10 @@ class Catalogs extends Component
 
     public function deleteCatalog(): void
     {
+        if (! Auth::check()) {
+            abort(403);
+        }
+
         if ($this->catalogIdBeingDeleted) {
             try {
                 DB::transaction(function () {
@@ -404,36 +428,34 @@ class Catalogs extends Component
     #[Title('Catalogs')]
     public function render()
     {
-        $op = $this->likeOperator();
-
         $catalogs = Catalog::with(['author', 'assetType', 'publisher', 'generalReference'])
             ->when(trim($this->search), fn ($query, $term) => $query->search($term))
             ->latest()
             ->paginate($this->perPage);
 
         $authors = Author::query()
-            ->when(trim($this->authorSearch) !== '', fn ($q) => $q->where('name', $op, '%' . trim($this->authorSearch) . '%'))
             ->orderBy('name')
-            ->limit(25)
-            ->get(['id', 'name']);
+            ->get(['id', 'name'])
+            ->map(fn ($item) => ['id' => $item->id, 'name' => Str::title($item->name)])
+            ->values();
 
         $assetTypes = AssetType::query()
-            ->when(trim($this->assetTypeSearch) !== '', fn ($q) => $q->where('name', $op, '%' . trim($this->assetTypeSearch) . '%'))
             ->orderBy('name')
-            ->limit(25)
-            ->get(['id', 'name']);
+            ->get(['id', 'name'])
+            ->map(fn ($item) => ['id' => $item->id, 'name' => Str::title($item->name)])
+            ->values();
 
         $publishers = Publisher::query()
-            ->when(trim($this->publisherSearch) !== '', fn ($q) => $q->where('name', $op, '%' . trim($this->publisherSearch) . '%'))
             ->orderBy('name')
-            ->limit(25)
-            ->get(['id', 'name']);
+            ->get(['id', 'name'])
+            ->map(fn ($item) => ['id' => $item->id, 'name' => Str::title($item->name)])
+            ->values();
 
         $generalReferences = GeneralReference::query()
-            ->when(trim($this->generalReferenceSearch) !== '', fn ($q) => $q->where('name', $op, '%' . trim($this->generalReferenceSearch) . '%'))
             ->orderBy('name')
-            ->limit(25)
-            ->get(['id', 'name']);
+            ->get(['id', 'name'])
+            ->map(fn ($item) => ['id' => $item->id, 'name' => Str::title($item->name)])
+            ->values();
 
         return view('livewire.catalogs', [
             'catalogs'          => $catalogs,

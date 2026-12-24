@@ -170,7 +170,7 @@ class AssistantUsersTab extends Component
         $suffix = blank($this->u_suffix) ? null : $this->toLowerTrim($this->u_suffix);
         $username = $this->toLowerTrim($this->u_username);
         $email = $this->toLowerTrim($this->u_email);
-        $contactNumber = $this->toLowerTrim($this->u_contact_number);
+        $contactNumber = preg_replace('/\D+/', '', (string) $this->u_contact_number) ?? '';
         $address = $this->toLowerTrim($this->u_address);
 
         $this->u_first_name = $firstName;
@@ -200,7 +200,7 @@ class AssistantUsersTab extends Component
             'u_username'       => ['required', 'string', 'max:20', 'alpha_dash', Rule::unique('users', 'username')->ignore($this->userIdBeingEdited)],
             'u_role'           => ['required', $isLibrarian ? 'in:librarian' : 'in:assistant'],
             'u_email'          => ['required', 'email', 'max:100', Rule::unique('users', 'email')->ignore($this->userIdBeingEdited)],
-            'u_contact_number' => ['required', 'string', 'max:20', Rule::unique('users', 'contact_number')->ignore($this->userIdBeingEdited)],
+            'u_contact_number' => ['required', 'digits_between:10,15', Rule::unique('users', 'contact_number')->ignore($this->userIdBeingEdited)],
             'u_address'        => ['required', 'string', 'max:255'],
             'u_password'       => [$this->userIdBeingEdited ? 'nullable' : 'required', 'min:6'],
         ];

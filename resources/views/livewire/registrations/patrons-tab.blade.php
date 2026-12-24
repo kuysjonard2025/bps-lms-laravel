@@ -230,6 +230,7 @@
         @endphp
 
         <div
+            wire:key="pt-patron-modal-{{ $patronIdBeingEdited ?? 'new' }}"
             x-data
             x-on:keydown.escape.window="$wire.set('showPatronModal', false)"
             class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4"
@@ -387,7 +388,7 @@
                         </div>
                         <div>
                             <label for="p_contact_number" class="block text-xs font-semibold text-content-heading mb-1">Contact Number <span class="text-brand-secondary">*</span></label>
-                            <input id="p_contact_number" type="text" wire:model="p_contact_number" class="w-full px-3 py-2 bg-surface-canvas border rounded-xl text-xs font-mono text-content-heading focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none @error('p_contact_number') border-brand-secondary @else border-surface-border @enderror">
+                            <input id="p_contact_number" type="text" wire:model="p_contact_number" placeholder="09171234567" class="w-full px-3 py-2 bg-surface-canvas border rounded-xl text-xs font-mono text-content-heading focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none @error('p_contact_number') border-brand-secondary @else border-surface-border @enderror">
                             @error('p_contact_number') <span class="text-brand-secondary text-[11px] mt-1 block font-medium">{{ $message }}</span> @enderror
                         </div>
                         <div>
@@ -421,6 +422,7 @@
 
     @if($showDeleteModal)
         <div
+            wire:key="pt-delete-modal-{{ $idBeingDeleted ?? 'none' }}"
             x-data
             x-on:keydown.escape.window="$wire.set('showDeleteModal', false)"
             class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4"

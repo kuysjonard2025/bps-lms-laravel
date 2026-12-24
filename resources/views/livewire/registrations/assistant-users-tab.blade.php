@@ -176,6 +176,7 @@
 
     @if($showUserModal)
         <div
+            wire:key="au-user-modal-{{ $userIdBeingEdited ?? 'new' }}"
             x-data
             x-on:keydown.escape.window="$wire.set('showUserModal', false)"
             class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4"
@@ -240,7 +241,7 @@
                         </div>
                         <div>
                             <label for="u_contact_number" class="block text-xs font-semibold text-content-heading mb-1">Contact Number <span class="text-brand-secondary">*</span></label>
-                            <input id="u_contact_number" type="text" wire:model="u_contact_number" class="w-full px-3 py-2 bg-surface-canvas border rounded-xl text-xs font-mono text-content-heading focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none @error('u_contact_number') border-brand-secondary @else border-surface-border @enderror">
+                            <input id="u_contact_number" type="text" wire:model="u_contact_number" placeholder="09171234567" class="w-full px-3 py-2 bg-surface-canvas border rounded-xl text-xs font-mono text-content-heading focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none @error('u_contact_number') border-brand-secondary @else border-surface-border @enderror">
                             @error('u_contact_number') <span class="text-brand-secondary text-[11px] mt-1 block font-medium">{{ $message }}</span> @enderror
                         </div>
                     </div>
@@ -265,6 +266,7 @@
 
     @if($showDeleteModal)
         <div
+            wire:key="au-delete-modal-{{ $idBeingDeleted ?? 'none' }}"
             x-data
             x-on:keydown.escape.window="$wire.set('showDeleteModal', false)"
             class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4"

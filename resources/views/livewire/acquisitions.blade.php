@@ -10,7 +10,7 @@
     {{-- Header Container --}}
     <section aria-label="Acquisitions header" class="bg-surface-card p-4 sm:p-5 rounded-2xl border border-surface-border shadow-2xs flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div>
-            <h2 class="text-base sm:text-lg font-bold text-content-heading tracking-tight">Acquisitions</h2>
+            <h1 class="text-base sm:text-lg font-bold text-content-heading tracking-tight">Acquisitions</h1>
             <p class="text-xs text-content-body mt-0.5">Manage purchase orders, donations, multi-item invoices, pending shipments, and receiving records.</p>
         </div>
 
@@ -45,7 +45,7 @@
                     wire:loading.attr="disabled"
                     wire:target="exportExcel"
                     type="button"
-                    class="px-3.5 py-2 text-xs font-semibold text-content-heading bg-surface-canvas hover:bg-brand-tint-light hover:text-brand-primary border border-surface-border rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/15"
+                    class="flex-1 sm:flex-none px-3.5 py-2 text-xs font-semibold text-content-heading bg-surface-canvas hover:bg-brand-tint-light hover:text-brand-primary border border-surface-border rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap disabled:opacity-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/15"
                 >
                     <x-heroicon-o-table-cells class="w-4 h-4" aria-hidden="true" />
                     <span wire:loading.remove wire:target="exportExcel">Export Excel</span>
@@ -57,7 +57,7 @@
                     wire:loading.attr="disabled"
                     wire:target="exportPdf"
                     type="button"
-                    class="px-3.5 py-2 text-xs font-semibold text-content-heading bg-surface-canvas hover:bg-brand-tint-light hover:text-brand-primary border border-surface-border rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/15"
+                    class="flex-1 sm:flex-none px-3.5 py-2 text-xs font-semibold text-content-heading bg-surface-canvas hover:bg-brand-tint-light hover:text-brand-primary border border-surface-border rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap disabled:opacity-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/15"
                 >
                     <x-heroicon-o-document-arrow-down class="w-4 h-4" aria-hidden="true" />
                     <span wire:loading.remove wire:target="exportPdf">Export PDF</span>
@@ -71,7 +71,7 @@
                 wire:loading.attr="disabled"
                 wire:target="openCreateModal"
                 type="button"
-                class="px-4 py-2 text-xs font-semibold text-white bg-brand-primary hover:bg-brand-primary-hover rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/20"
+                class="px-4 py-2 text-xs font-semibold text-white bg-brand-primary hover:bg-brand-primary-hover rounded-xl transition cursor-pointer flex items-center justify-center gap-1.5 shadow-2xs shrink-0 whitespace-nowrap disabled:opacity-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-primary/20"
             >
                 <x-heroicon-o-plus class="w-4 h-4" aria-hidden="true" />
                 <span>Receive Asset / PO</span>
@@ -80,103 +80,105 @@
     </section>
 
     {{-- Data Table --}}
-    <div class="overflow-x-auto border border-surface-border rounded-2xl shadow-2xs bg-surface-card">
-        <div wire:loading.flex wire:target="search,perPage,previousPage,nextPage,gotoPage" class="items-center justify-center gap-2 py-2.5 text-xs font-medium text-brand-primary bg-brand-tint-light border-b border-surface-border">
+    <div class="bg-surface-card border border-surface-border rounded-2xl shadow-2xs">
+        <div wire:loading.flex wire:target="search,perPage,previousPage,nextPage,gotoPage" class="items-center justify-center gap-2 py-2.5 text-xs font-medium text-brand-primary bg-brand-tint-light border-b border-surface-border rounded-t-2xl">
             <span>Updating acquisition records...</span>
         </div>
 
-        <table class="w-full text-left text-xs text-content-body table-auto">
-            <thead class="bg-surface-canvas text-content-muted uppercase tracking-wider text-[11px] font-semibold border-b border-surface-border">
-                <tr>
-                    <th scope="col" class="px-3 py-3 whitespace-nowrap">ACQ #</th>
-                    <th scope="col" class="px-3 py-3 whitespace-nowrap">Txn #</th>
-                    <th scope="col" class="px-3 py-3 whitespace-nowrap">Status</th>
-                    <th scope="col" class="px-3 py-3 whitespace-nowrap">Delivery Type</th>
-                    <th scope="col" class="px-3 py-3 whitespace-nowrap">ISBN/ISSN</th>
-                    <th scope="col" class="px-4 py-3 whitespace-nowrap">Title</th>
-                    <th scope="col" class="px-4 py-3 whitespace-nowrap">Author</th>
-                    <th scope="col" class="px-3 py-3 whitespace-nowrap">Asset Type</th>
-                    <th scope="col" class="px-4 py-3 whitespace-nowrap">Supplier / Donor</th>
-                    <th scope="col" class="px-2 py-3 text-center whitespace-nowrap">Ordered</th>
-                    <th scope="col" class="px-2 py-3 text-center whitespace-nowrap">Received</th>
-                    <th scope="col" class="px-3 py-3 text-right whitespace-nowrap">Unit Cost</th>
-                    <th scope="col" class="px-3 py-3 text-right whitespace-nowrap">Total Cost</th>
-                    <th scope="col" class="px-3 py-3 whitespace-nowrap">Expected Delivery</th>
-                    <th scope="col" class="px-3 py-3 whitespace-nowrap">Received Date</th>
-                    <th scope="col" class="px-4 py-3 text-right whitespace-nowrap">Actions</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-surface-border/70 bg-surface-card">
-                @forelse($acquisitions as $acq)
-                    @php
-                        $authorName = $acq->catalog?->author?->name;
-                        $assetTypeName = $acq->catalog?->assetType?->name;
-                        $catalogTitle = $acq->catalog?->title;
-                        $vendorName = $acq->vendor?->company_name;
-                    @endphp
-                    <tr wire:key="acq-row-{{ $acq->id }}" class="hover:bg-surface-canvas/70 transition-colors">
-                        <td class="px-3 py-3 whitespace-nowrap">
-                            <div class="font-mono font-bold text-brand-primary uppercase">{{ strtoupper((string) $acq->acquisition_number) }}</div>
-                        </td>
-                        <td class="px-3 py-3 whitespace-nowrap">
-                            <div class="font-mono text-content-body uppercase">{{ strtoupper((string) $acq->transaction_number) }}</div>
-                        </td>
-                        <td class="px-3 py-3 whitespace-nowrap">
-                            <span class="px-2.5 py-0.5 text-[10px] font-semibold rounded-full uppercase inline-block {{ match(Str::lower((string) $acq->status)) {
-                                'pending' => 'bg-brand-secondary/15 text-brand-secondary',
-                                'partial' => 'bg-brand-tint text-brand-primary',
-                                'delivered' => 'bg-brand-tint-light text-brand-primary',
-                                default => 'bg-surface-canvas text-content-heading border border-surface-border'
-                            } }}">
-                                {{ strtoupper((string) $acq->status) }}
-                            </span>
-                        </td>
-                        <td class="px-3 py-3 whitespace-nowrap">
-                            <span class="px-2.5 py-0.5 text-[10px] font-semibold rounded-full uppercase inline-block {{ Str::lower((string) $acq->delivery_type) === 'donation' ? 'bg-brand-tint text-brand-primary' : 'bg-brand-tint-light text-brand-primary' }}">
-                                {{ strtoupper((string) $acq->delivery_type) }}
-                            </span>
-                        </td>
-                        <td class="px-3 py-3 whitespace-nowrap font-mono text-content-body">
-                            {{ $acq->catalog?->isbn_issn ? strtoupper((string) $acq->catalog->isbn_issn) : 'N/A' }}
-                        </td>
-                        <td class="px-4 py-3 whitespace-nowrap font-semibold text-content-heading max-w-xs truncate" title="{{ $catalogTitle ? Str::title($catalogTitle) : '—' }}">
-                            {{ $catalogTitle ? Str::title($catalogTitle) : '—' }}
-                        </td>
-                        <td class="px-4 py-3 whitespace-nowrap text-content-body max-w-xs truncate" title="{{ $authorName ? Str::title($authorName) : 'N/A' }}">
-                            {{ $authorName ? Str::title($authorName) : 'N/A' }}
-                        </td>
-                        <td class="px-3 py-3 whitespace-nowrap text-content-body">
-                            {{ $assetTypeName ? Str::title($assetTypeName) : 'N/A' }}
-                        </td>
-                        <td class="px-4 py-3 text-content-body whitespace-nowrap max-w-xs truncate" title="{{ $vendorName ? Str::title($vendorName) : '—' }}">
-                            {{ $vendorName ? Str::title($vendorName) : '—' }}
-                        </td>
-                        <td class="px-2 py-3 text-center text-content-heading font-semibold whitespace-nowrap">{{ $acq->quantity_ordered }}</td>
-                        <td class="px-2 py-3 text-center text-content-heading font-semibold whitespace-nowrap">{{ $acq->quantity_received }}</td>
-                        <td class="px-3 py-3 text-right text-content-body font-mono whitespace-nowrap">₱{{ number_format((float) $acq->unit_cost, 2) }}</td>
-                        <td class="px-3 py-3 text-right text-content-heading font-mono font-bold whitespace-nowrap">₱{{ number_format((float) $acq->total_cost, 2) }}</td>
-                        <td class="px-3 py-3 text-content-muted whitespace-nowrap">{{ $acq->delivery_date ? $acq->delivery_date->format('M d, Y') : '—' }}</td>
-                        <td class="px-3 py-3 text-content-muted whitespace-nowrap">{{ $acq->received_date ? $acq->received_date->format('M d, Y') : '— (Pending)' }}</td>
-                        <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
-                            <button wire:click="viewAccessions({{ $acq->id }})" type="button" class="text-brand-primary hover:bg-brand-tint-light font-semibold px-2 py-1 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary">View</button>
-                            <button wire:click="addMoreFromExisting({{ $acq->id }})" type="button" class="text-brand-primary hover:bg-brand-tint-light font-semibold px-2 py-1 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary">Add</button>
-                            <button wire:click="openEditModal({{ $acq->id }})" type="button" class="text-brand-primary hover:bg-brand-tint-light font-semibold px-2 py-1 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary">Edit</button>
-                            <button wire:click="confirmDelete({{ $acq->id }})" type="button" class="text-brand-secondary hover:bg-brand-secondary/10 font-semibold px-2 py-1 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-secondary">Del</button>
-                        </td>
-                    </tr>
-                @empty
+        <div class="overflow-x-auto rounded-t-2xl">
+            <table class="w-full text-left text-xs text-content-body table-auto">
+                <thead class="bg-surface-canvas text-content-muted uppercase tracking-wider text-[11px] font-semibold border-b border-surface-border">
                     <tr>
-                        <td colspan="16" class="px-4 py-10 text-center">
-                            <p class="text-xs font-semibold text-content-heading">No acquisition records found.</p>
-                            <p class="text-[11px] text-content-muted mt-1">Adjust your search or click Receive Asset / PO to create a record.</p>
-                        </td>
+                        <th scope="col" class="px-3 py-3 whitespace-nowrap">ACQ #</th>
+                        <th scope="col" class="px-3 py-3 whitespace-nowrap">Txn #</th>
+                        <th scope="col" class="px-3 py-3 whitespace-nowrap">Status</th>
+                        <th scope="col" class="px-3 py-3 whitespace-nowrap">Delivery Type</th>
+                        <th scope="col" class="px-3 py-3 whitespace-nowrap">ISBN/ISSN</th>
+                        <th scope="col" class="px-4 py-3 whitespace-nowrap">Title</th>
+                        <th scope="col" class="px-4 py-3 whitespace-nowrap">Author</th>
+                        <th scope="col" class="px-3 py-3 whitespace-nowrap">Asset Type</th>
+                        <th scope="col" class="px-4 py-3 whitespace-nowrap">Supplier / Donor</th>
+                        <th scope="col" class="px-2 py-3 text-center whitespace-nowrap">Ordered</th>
+                        <th scope="col" class="px-2 py-3 text-center whitespace-nowrap">Received</th>
+                        <th scope="col" class="px-3 py-3 text-right whitespace-nowrap">Unit Cost</th>
+                        <th scope="col" class="px-3 py-3 text-right whitespace-nowrap">Total Cost</th>
+                        <th scope="col" class="px-3 py-3 whitespace-nowrap">Expected Delivery</th>
+                        <th scope="col" class="px-3 py-3 whitespace-nowrap">Received Date</th>
+                        <th scope="col" class="px-4 py-3 text-right whitespace-nowrap">Actions</th>
                     </tr>
-                @endforelse
-            </tbody>
-        </table>
+                </thead>
+                <tbody class="divide-y divide-surface-border/70 bg-surface-card">
+                    @forelse($acquisitions as $acq)
+                        @php
+                            $authorName = $acq->catalog?->author?->name;
+                            $assetTypeName = $acq->catalog?->assetType?->name;
+                            $catalogTitle = $acq->catalog?->title;
+                            $vendorName = $acq->vendor?->company_name;
+                        @endphp
+                        <tr wire:key="acq-row-{{ $acq->id }}" class="hover:bg-surface-canvas/70 transition-colors">
+                            <td class="px-3 py-3 whitespace-nowrap">
+                                <div class="font-mono font-bold text-brand-primary uppercase">{{ strtoupper((string) $acq->acquisition_number) }}</div>
+                            </td>
+                            <td class="px-3 py-3 whitespace-nowrap">
+                                <div class="font-mono text-content-body uppercase">{{ strtoupper((string) $acq->transaction_number) }}</div>
+                            </td>
+                            <td class="px-3 py-3 whitespace-nowrap">
+                                <span class="px-2.5 py-0.5 text-[10px] font-semibold rounded-full uppercase inline-block {{ match(Str::lower((string) $acq->status)) {
+                                    'pending' => 'bg-brand-secondary/15 text-brand-secondary',
+                                    'partial' => 'bg-brand-tint text-brand-primary',
+                                    'delivered' => 'bg-brand-tint-light text-brand-primary',
+                                    default => 'bg-surface-canvas text-content-heading border border-surface-border'
+                                } }}">
+                                    {{ strtoupper((string) $acq->status) }}
+                                </span>
+                            </td>
+                            <td class="px-3 py-3 whitespace-nowrap">
+                                <span class="px-2.5 py-0.5 text-[10px] font-semibold rounded-full uppercase inline-block {{ Str::lower((string) $acq->delivery_type) === 'donation' ? 'bg-brand-tint text-brand-primary' : 'bg-brand-tint-light text-brand-primary' }}">
+                                    {{ strtoupper((string) $acq->delivery_type) }}
+                                </span>
+                            </td>
+                            <td class="px-3 py-3 whitespace-nowrap font-mono text-content-body">
+                                {{ $acq->catalog?->isbn_issn ? strtoupper((string) $acq->catalog->isbn_issn) : 'N/A' }}
+                            </td>
+                            <td class="px-4 py-3 whitespace-nowrap font-semibold text-content-heading max-w-xs truncate" title="{{ $catalogTitle ? Str::title($catalogTitle) : '—' }}">
+                                {{ $catalogTitle ? Str::title($catalogTitle) : '—' }}
+                            </td>
+                            <td class="px-4 py-3 whitespace-nowrap text-content-body max-w-xs truncate" title="{{ $authorName ? Str::title($authorName) : 'N/A' }}">
+                                {{ $authorName ? Str::title($authorName) : 'N/A' }}
+                            </td>
+                            <td class="px-3 py-3 whitespace-nowrap text-content-body">
+                                {{ $assetTypeName ? Str::title($assetTypeName) : 'N/A' }}
+                            </td>
+                            <td class="px-4 py-3 text-content-body whitespace-nowrap max-w-xs truncate" title="{{ $vendorName ? Str::title($vendorName) : '—' }}">
+                                {{ $vendorName ? Str::title($vendorName) : '—' }}
+                            </td>
+                            <td class="px-2 py-3 text-center text-content-heading font-semibold whitespace-nowrap">{{ $acq->quantity_ordered }}</td>
+                            <td class="px-2 py-3 text-center text-content-heading font-semibold whitespace-nowrap">{{ $acq->quantity_received }}</td>
+                            <td class="px-3 py-3 text-right text-content-body font-mono whitespace-nowrap">₱{{ number_format((float) $acq->unit_cost, 2) }}</td>
+                            <td class="px-3 py-3 text-right text-content-heading font-mono font-bold whitespace-nowrap">₱{{ number_format((float) $acq->total_cost, 2) }}</td>
+                            <td class="px-3 py-3 text-content-muted whitespace-nowrap">{{ $acq->delivery_date ? $acq->delivery_date->format('M d, Y') : '—' }}</td>
+                            <td class="px-3 py-3 text-content-muted whitespace-nowrap">{{ $acq->received_date ? $acq->received_date->format('M d, Y') : '— (Pending)' }}</td>
+                            <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                                <button wire:click="viewAccessions({{ $acq->id }})" type="button" class="text-brand-primary hover:bg-brand-tint-light font-semibold px-2 py-1 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary">View</button>
+                                <button wire:click="addMoreFromExisting({{ $acq->id }})" type="button" class="text-brand-primary hover:bg-brand-tint-light font-semibold px-2 py-1 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary">Add</button>
+                                <button wire:click="openEditModal({{ $acq->id }})" type="button" class="text-brand-primary hover:bg-brand-tint-light font-semibold px-2 py-1 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary">Edit</button>
+                                <button wire:click="confirmDelete({{ $acq->id }})" type="button" class="text-brand-secondary hover:bg-brand-secondary/10 font-semibold px-2 py-1 rounded-lg transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-secondary">Del</button>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="16" class="px-4 py-10 text-center">
+                                <p class="text-xs font-semibold text-content-heading">No acquisition records found.</p>
+                                <p class="text-[11px] text-content-muted mt-1">Adjust your search or click Receive Asset / PO to create a record.</p>
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
 
         {{-- Always-Visible Pagination Footer --}}
-        <div wire:key="acquisitions-pagination-footer" class="px-4 sm:px-6 py-3 border-t border-surface-border bg-surface-canvas/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div wire:key="acquisitions-pagination-footer" class="px-4 sm:px-6 py-3 border-t border-surface-border bg-surface-canvas/50 rounded-b-2xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div class="flex flex-wrap items-center gap-3 text-xs text-content-body">
                 <span>
                     Showing
@@ -193,7 +195,9 @@
                     @foreach ([10, 25, 50] as $size)
                         <button
                             type="button"
+                            wire:key="acq-perpage-{{ $size }}"
                             wire:click="$set('perPage', {{ $size }})"
+                            wire:loading.attr="disabled"
                             class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
                         >
                             {{ $size }}
@@ -244,9 +248,10 @@
     {{-- Create / Edit Modal --}}
     @if ($showModal)
         <div
+            wire:key="acq-modal-{{ $acquisitionIdBeingEdited ?? 'new' }}"
             class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
             x-data="{ currentStatus: @entangle('status') }"
-            @keydown.escape.window="$wire.set('showModal', false)"
+            x-on:keydown.escape.window="$wire.set('showModal', false)"
             role="dialog"
             aria-modal="true"
             aria-labelledby="acq-modal-title"
@@ -254,9 +259,9 @@
             <div wire:click="$set('showModal', false)" class="fixed inset-0 bg-content-heading/55 backdrop-blur-2xs"></div>
             <div class="relative bg-surface-card rounded-2xl shadow-xl w-full max-w-xl z-10 overflow-hidden my-auto flex flex-col max-h-[90dvh] border border-surface-border">
                 <div class="bg-surface-canvas px-5 py-3.5 border-b border-surface-border flex justify-between items-center shrink-0">
-                    <h3 id="acq-modal-title" class="text-xs sm:text-sm font-bold text-content-heading">
+                    <h2 id="acq-modal-title" class="text-xs sm:text-sm font-bold text-content-heading">
                         {{ $acquisitionIdBeingEdited ? 'Edit Acquisition Record' : 'Receive New Asset / PO' }}
-                    </h3>
+                    </h2>
                     <button
                         wire:click="$set('showModal', false)"
                         type="button"
@@ -289,8 +294,8 @@
                                 type="text"
                                 wire:model="transaction_number"
                                 placeholder="e.g. PO-98214"
-                                @if($acquisitionIdBeingEdited) disabled readonly @endif
-                                class="w-full text-xs font-mono rounded-xl border border-surface-border p-2 shadow-2xs outline-none uppercase transition @if($acquisitionIdBeingEdited) bg-surface-canvas text-content-muted cursor-not-allowed @else bg-surface-canvas text-content-heading focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 @endif"
+                                @disabled($acquisitionIdBeingEdited)
+                                class="w-full text-xs font-mono rounded-xl border p-2 shadow-2xs outline-none uppercase transition @if($acquisitionIdBeingEdited) bg-surface-canvas text-content-muted border-surface-border cursor-not-allowed @else bg-surface-canvas text-content-heading focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 @endif @error('transaction_number') border-brand-secondary @else border-surface-border @enderror"
                             >
                             @error('transaction_number') <span class="text-[11px] text-brand-secondary mt-0.5 block font-medium">{{ $message }}</span> @enderror
                         </div>
@@ -370,23 +375,38 @@
                                         return this.vendors.filter(v => String(v.name ?? '').toLowerCase().includes(term));
                                     },
                                     get selectedName() {
+                                        if (this.selectedId === null || this.selectedId === '') return '';
                                         const found = this.vendors.find(v => String(v.id) === String(this.selectedId));
-                                        return found ? found.name : ('Select ' + this.partyLabel);
+                                        return found ? found.name : '';
                                     }
                                 }"
-                                @click.outside="open = false"
+                                x-on:click.outside="open = false; search = ''"
+                                x-on:keydown.escape.stop="open = false; search = ''"
                                 class="relative"
                             >
-                                <button
-                                    type="button"
-                                    @click="open = !open; if (open) { search = ''; $nextTick(() => $refs.vendorSearch?.focus()); }"
-                                    class="w-full text-xs rounded-xl border border-surface-border p-2 bg-surface-canvas text-content-heading shadow-2xs flex justify-between items-center gap-2 cursor-pointer select-none focus-visible:outline-none focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 transition"
-                                >
-                                    <span :class="selectedId ? 'text-content-heading font-semibold truncate' : 'text-content-muted truncate'" x-text="selectedName"></span>
-                                    <x-heroicon-o-chevron-down class="w-4 h-4 text-content-muted shrink-0 transition-transform" ::class="open ? 'rotate-180 text-brand-primary' : ''" aria-hidden="true" />
-                                </button>
+                                <div class="relative flex items-center">
+                                    <button
+                                        type="button"
+                                        aria-expanded="false"
+                                        aria-haspopup="listbox"
+                                        x-bind:aria-expanded="open ? 'true' : 'false'"
+                                        x-on:click="open = !open; if (open) { search = ''; $nextTick(() => $refs.vendorSearch?.focus()); }"
+                                        class="w-full text-xs rounded-xl border p-2 pr-14 bg-surface-canvas text-content-heading shadow-2xs flex justify-between items-center gap-2 cursor-pointer select-none focus-visible:outline-none focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 transition @error('vendor_id') border-brand-secondary @else border-surface-border @enderror"
+                                    >
+                                        <span :class="selectedName ? 'text-content-heading font-semibold truncate' : 'text-content-muted truncate'" x-text="selectedName || ('Select ' + partyLabel)"></span>
+                                        <x-heroicon-o-chevron-down class="w-4 h-4 text-content-muted shrink-0 transition-transform" ::class="open ? 'rotate-180 text-brand-primary' : ''" aria-hidden="true" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        x-show="selectedId !== null && selectedId !== ''"
+                                        x-cloak
+                                        x-on:click.stop="selectedId = null; search = ''; $wire.set('vendor_id', null);"
+                                        aria-label="Clear {{ strtolower($partyLabel) }}"
+                                        class="absolute right-8 text-content-muted hover:text-content-heading text-xs px-1 cursor-pointer rounded"
+                                    >&times;</button>
+                                </div>
 
-                                <div x-show="open" x-cloak class="absolute z-30 mt-1 w-full bg-surface-card border border-surface-border rounded-xl shadow-lg max-h-60 overflow-y-auto">
+                                <div x-show="open" x-cloak role="listbox" class="absolute z-30 mt-1 w-full bg-surface-card border border-surface-border rounded-xl shadow-lg max-h-60 overflow-y-auto">
                                     <div class="p-2 border-b border-surface-border sticky top-0 bg-surface-card">
                                         <input
                                             x-ref="vendorSearch"
@@ -394,13 +414,15 @@
                                             type="text"
                                             :placeholder="'Type to search ' + partyLabel.toLowerCase() + '...'"
                                             class="w-full text-xs px-2.5 py-1.5 bg-surface-canvas text-content-heading placeholder:text-content-muted border border-surface-border rounded-lg outline-none focus:bg-surface-card focus:border-brand-primary"
-                                            @click.stop
+                                            x-on:click.stop
                                         >
                                     </div>
                                     <ul class="py-1">
                                         <template x-for="vendor in filteredVendors" :key="vendor.id">
                                             <li
-                                                @click="selectedId = vendor.id; open = false; search = ''; $wire.set('vendor_id', vendor.id);"
+                                                role="option"
+                                                x-bind:aria-selected="(String(selectedId) === String(vendor.id)).toString()"
+                                                x-on:click="selectedId = vendor.id; open = false; search = ''; $wire.set('vendor_id', vendor.id);"
                                                 class="px-3 py-2 text-xs hover:bg-brand-tint-light hover:text-brand-primary cursor-pointer flex items-center justify-between transition-colors"
                                                 :class="String(selectedId) === String(vendor.id) ? 'bg-brand-tint-light font-semibold text-brand-primary' : 'text-content-body'"
                                             >
@@ -462,6 +484,7 @@
                             >
                         @else
                             <div
+                                wire:key="catalog-selector-{{ $acquisitionIdBeingEdited ?? 'new' }}"
                                 x-data="{
                                     open: false,
                                     search: '',
@@ -473,23 +496,38 @@
                                         return this.catalogs.filter(c => String(c.title ?? '').toLowerCase().includes(term) || (c.isbn && String(c.isbn).toLowerCase().includes(term)));
                                     },
                                     get selectedName() {
+                                        if (this.selectedId === null || this.selectedId === '') return '';
                                         const found = this.catalogs.find(c => String(c.id) === String(this.selectedId));
-                                        return found ? found.title : 'Select Catalog';
+                                        return found ? found.title : '';
                                     }
                                 }"
-                                @click.outside="open = false"
+                                x-on:click.outside="open = false; search = ''"
+                                x-on:keydown.escape.stop="open = false; search = ''"
                                 class="relative"
                             >
-                                <button
-                                    type="button"
-                                    @click="open = !open; if (open) { search = ''; $nextTick(() => $refs.catalogSearch?.focus()); }"
-                                    class="w-full text-xs rounded-xl border border-surface-border p-2 bg-surface-canvas text-content-heading shadow-2xs flex justify-between items-center gap-2 cursor-pointer select-none focus-visible:outline-none focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 transition"
-                                >
-                                    <span :class="selectedId ? 'text-content-heading font-semibold truncate' : 'text-content-muted truncate'" x-text="selectedName"></span>
-                                    <x-heroicon-o-chevron-down class="w-4 h-4 text-content-muted shrink-0 transition-transform" ::class="open ? 'rotate-180 text-brand-primary' : ''" aria-hidden="true" />
-                                </button>
+                                <div class="relative flex items-center">
+                                    <button
+                                        type="button"
+                                        aria-expanded="false"
+                                        aria-haspopup="listbox"
+                                        x-bind:aria-expanded="open ? 'true' : 'false'"
+                                        x-on:click="open = !open; if (open) { search = ''; $nextTick(() => $refs.catalogSearch?.focus()); }"
+                                        class="w-full text-xs rounded-xl border p-2 pr-14 bg-surface-canvas text-content-heading shadow-2xs flex justify-between items-center gap-2 cursor-pointer select-none focus-visible:outline-none focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 transition @error('catalog_id') border-brand-secondary @else border-surface-border @enderror"
+                                    >
+                                        <span :class="selectedName ? 'text-content-heading font-semibold truncate' : 'text-content-muted truncate'" x-text="selectedName || 'Select Catalog'"></span>
+                                        <x-heroicon-o-chevron-down class="w-4 h-4 text-content-muted shrink-0 transition-transform" ::class="open ? 'rotate-180 text-brand-primary' : ''" aria-hidden="true" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        x-show="selectedId !== null && selectedId !== ''"
+                                        x-cloak
+                                        x-on:click.stop="selectedId = null; search = ''; $wire.set('catalog_id', null);"
+                                        aria-label="Clear catalog selection"
+                                        class="absolute right-8 text-content-muted hover:text-content-heading text-xs px-1 cursor-pointer rounded"
+                                    >&times;</button>
+                                </div>
 
-                                <div x-show="open" x-cloak class="absolute z-30 mt-1 w-full bg-surface-card border border-surface-border rounded-xl shadow-lg max-h-60 overflow-y-auto">
+                                <div x-show="open" x-cloak role="listbox" class="absolute z-30 mt-1 w-full bg-surface-card border border-surface-border rounded-xl shadow-lg max-h-60 overflow-y-auto">
                                     <div class="p-2 border-b border-surface-border sticky top-0 bg-surface-card">
                                         <input
                                             x-ref="catalogSearch"
@@ -497,13 +535,15 @@
                                             type="text"
                                             placeholder="Type to search title or ISBN..."
                                             class="w-full text-xs px-2.5 py-1.5 bg-surface-canvas text-content-heading placeholder:text-content-muted border border-surface-border rounded-lg outline-none focus:bg-surface-card focus:border-brand-primary"
-                                            @click.stop
+                                            x-on:click.stop
                                         >
                                     </div>
                                     <ul class="py-1">
                                         <template x-for="catalog in filteredCatalogs" :key="catalog.id">
                                             <li
-                                                @click="selectedId = catalog.id; open = false; search = ''; $wire.set('catalog_id', catalog.id);"
+                                                role="option"
+                                                x-bind:aria-selected="(String(selectedId) === String(catalog.id)).toString()"
+                                                x-on:click="selectedId = catalog.id; open = false; search = ''; $wire.set('catalog_id', catalog.id);"
                                                 class="px-3 py-2 text-xs hover:bg-brand-tint-light cursor-pointer flex items-center justify-between gap-2 transition-colors"
                                                 :class="String(selectedId) === String(catalog.id) ? 'bg-brand-tint-light font-semibold text-brand-primary' : 'text-content-body'"
                                             >
@@ -561,7 +601,7 @@
                                 type="number"
                                 wire:model.live.debounce.300ms="quantity_ordered"
                                 min="1"
-                                class="w-full text-xs font-mono rounded-xl border border-surface-border p-2 bg-surface-canvas text-content-heading shadow-2xs outline-none focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 transition"
+                                class="w-full text-xs font-mono rounded-xl border p-2 bg-surface-canvas text-content-heading shadow-2xs outline-none focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 transition @error('quantity_ordered') border-brand-secondary @else border-surface-border @enderror"
                                 placeholder="1"
                             >
                             @error('quantity_ordered') <span class="text-[11px] text-brand-secondary mt-0.5 block font-medium">{{ $message }}</span> @enderror
@@ -577,7 +617,7 @@
                                 type="number"
                                 wire:model.live.debounce.300ms="quantity_received"
                                 min="0"
-                                class="w-full text-xs font-mono rounded-xl border border-surface-border p-2 bg-surface-canvas text-content-heading shadow-2xs outline-none focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 transition"
+                                class="w-full text-xs font-mono rounded-xl border p-2 bg-surface-canvas text-content-heading shadow-2xs outline-none focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 transition @error('quantity_received') border-brand-secondary @else border-surface-border @enderror"
                                 placeholder="0"
                             >
                             @error('quantity_received') <span class="text-[11px] text-brand-secondary mt-0.5 block font-medium">{{ $message }}</span> @enderror
@@ -601,13 +641,11 @@
                                 @if($isDonation)
                                     value="0"
                                     @disabled(true)
-                                    @readonly(true)
                                 @else
                                     wire:model.live.debounce.300ms="unit_cost"
                                     @disabled($acquisitionIdBeingEdited)
-                                    @readonly($acquisitionIdBeingEdited)
                                 @endif
-                                class="w-full text-xs font-mono rounded-xl border border-surface-border p-2 shadow-2xs outline-none transition @if($unitCostLocked) bg-surface-canvas text-content-muted cursor-not-allowed @else bg-surface-canvas text-content-heading focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 @endif"
+                                class="w-full text-xs font-mono rounded-xl border p-2 shadow-2xs outline-none transition @if($unitCostLocked) bg-surface-canvas text-content-muted cursor-not-allowed @else bg-surface-canvas text-content-heading focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 @endif @error('unit_cost') border-brand-secondary @else border-surface-border @enderror"
                                 placeholder="{{ $isDonation ? '0.00' : '50.00' }}"
                             >
                             @error('unit_cost') <span class="text-[11px] text-brand-secondary mt-0.5 block font-medium">{{ $message }}</span> @enderror
@@ -626,7 +664,7 @@
                                 wire:model="delivery_date"
                                 min="{{ now()->format('Y-m-d') }}"
                                 max="{{ now()->addMonths(2)->format('Y-m-d') }}"
-                                class="w-full text-xs font-mono rounded-xl border border-surface-border p-2 bg-surface-canvas text-content-heading shadow-2xs outline-none focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 transition"
+                                class="w-full text-xs font-mono rounded-xl border p-2 bg-surface-canvas text-content-heading shadow-2xs outline-none focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 transition @error('delivery_date') border-brand-secondary @else border-surface-border @enderror"
                             >
                             @error('delivery_date') <span class="text-[11px] text-brand-secondary mt-0.5 block font-medium">{{ $message }}</span> @enderror
                         </div>
@@ -644,7 +682,7 @@
                                 max="{{ now()->format('Y-m-d') }}"
                                 :disabled="currentStatus === 'pending'"
                                 :class="currentStatus === 'pending' ? 'bg-surface-canvas/70 text-content-muted cursor-not-allowed opacity-70' : 'bg-surface-canvas text-content-heading focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15'"
-                                class="w-full text-xs font-mono rounded-xl border border-surface-border p-2 shadow-2xs outline-none transition"
+                                class="w-full text-xs font-mono rounded-xl border p-2 shadow-2xs outline-none transition @error('received_date') border-brand-secondary @else border-surface-border @enderror"
                             >
                             @error('received_date') <span class="text-[11px] text-brand-secondary mt-0.5 block font-medium">{{ $message }}</span> @enderror
                         </div>
@@ -662,17 +700,17 @@
                             id="acq_remarks"
                             wire:model="remarks"
                             rows="2"
-                            class="w-full text-xs rounded-xl border border-surface-border p-2.5 bg-surface-canvas text-content-heading placeholder:text-content-muted shadow-2xs outline-none focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 transition"
+                            class="w-full text-xs rounded-xl border p-2.5 bg-surface-canvas text-content-heading placeholder:text-content-muted shadow-2xs outline-none focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 transition @error('remarks') border-brand-secondary @else border-surface-border @enderror"
                             placeholder="Additional notes or receiving status..."
                         ></textarea>
                         @error('remarks') <span class="text-[11px] text-brand-secondary mt-0.5 block font-medium">{{ $message }}</span> @enderror
                     </div>
 
-                    <div class="pt-3 border-t border-surface-border/70 flex flex-wrap justify-end gap-2">
+                    <div class="pt-3 border-t border-surface-border/70 flex flex-col-reverse sm:flex-row justify-end gap-2">
                         <button
                             wire:click="$set('showModal', false)"
                             type="button"
-                            class="px-3.5 py-2 text-xs font-semibold text-content-body bg-surface-canvas border border-surface-border hover:text-content-heading rounded-xl transition cursor-pointer"
+                            class="w-full sm:w-auto px-3.5 py-2 text-xs font-semibold text-content-body bg-surface-canvas border border-surface-border hover:text-content-heading rounded-xl transition cursor-pointer"
                         >
                             Cancel
                         </button>
@@ -683,7 +721,7 @@
                                 wire:target="saveAndCreateAnother"
                                 type="button"
                                 wire:loading.attr="disabled"
-                                class="px-3.5 py-2 text-xs font-semibold text-brand-primary bg-brand-tint-light hover:bg-brand-tint border border-brand-primary/25 rounded-xl shadow-2xs transition cursor-pointer disabled:opacity-50"
+                                class="w-full sm:w-auto px-3.5 py-2 text-xs font-semibold text-brand-primary bg-brand-tint-light hover:bg-brand-tint border border-brand-primary/25 rounded-xl shadow-2xs transition cursor-pointer disabled:opacity-50"
                             >
                                 <span wire:loading.remove wire:target="saveAndCreateAnother">Save &amp; Add Another</span>
                                 <span wire:loading wire:target="saveAndCreateAnother">Saving...</span>
@@ -694,7 +732,7 @@
                             type="submit"
                             wire:target="saveAcquisition"
                             wire:loading.attr="disabled"
-                            class="px-4 py-2 text-xs font-semibold text-white bg-brand-primary hover:bg-brand-primary-hover rounded-xl shadow-2xs transition cursor-pointer disabled:opacity-50 flex items-center gap-2"
+                            class="w-full sm:w-auto px-4 py-2 text-xs font-semibold text-white bg-brand-primary hover:bg-brand-primary-hover rounded-xl shadow-2xs transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
                         >
                             <span wire:loading wire:target="saveAcquisition" class="animate-spin h-3.5 w-3.5 border-2 border-white border-t-transparent rounded-full"></span>
                             <span wire:loading.remove wire:target="saveAcquisition">{{ $acquisitionIdBeingEdited ? 'Save Changes' : 'Create Acquisition' }}</span>
@@ -709,9 +747,10 @@
     {{-- Accessions Inspection Modal --}}
     @if ($showAccessionsModal && $viewingAcquisition)
         <div
+            wire:key="acq-accessions-modal-{{ $viewingAcquisition->id }}"
             class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
             x-data
-            @keydown.escape.window="$wire.set('showAccessionsModal', false)"
+            x-on:keydown.escape.window="$wire.set('showAccessionsModal', false)"
             role="dialog"
             aria-modal="true"
             aria-labelledby="acq-accessions-modal-title"
@@ -722,9 +761,9 @@
                 {{-- Modal Header --}}
                 <div class="bg-surface-canvas px-5 py-3.5 border-b border-surface-border flex justify-between items-start gap-3 shrink-0">
                     <div>
-                        <h3 id="acq-accessions-modal-title" class="text-xs sm:text-sm font-bold text-content-heading uppercase">
+                        <h2 id="acq-accessions-modal-title" class="text-xs sm:text-sm font-bold text-content-heading uppercase">
                             Accession Items for: <span class="text-brand-primary font-mono">{{ strtoupper((string) $viewingAcquisition->acquisition_number) }}</span>
-                        </h3>
+                        </h2>
                         <p class="text-[11px] text-content-body mt-0.5">
                             Title: <span class="font-semibold text-content-heading">{{ $viewingAcquisition->catalog?->title ? Str::title((string) $viewingAcquisition->catalog->title) : 'N/A' }}</span>
                             <span class="text-content-muted">(Ordered: {{ $viewingAcquisition->quantity_ordered }} | Received: {{ $viewingAcquisition->quantity_received }} | Accessioned: {{ $viewingAcquisition->accessions->count() }})</span>
@@ -809,9 +848,10 @@
     {{-- Delete Confirmation Modal --}}
     @if ($showDeleteModal)
         <div
+            wire:key="acq-delete-modal-{{ $acquisitionIdBeingDeleted ?? 'none' }}"
             class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
             x-data
-            @keydown.escape.window="$wire.set('showDeleteModal', false)"
+            x-on:keydown.escape.window="$wire.set('showDeleteModal', false)"
             role="dialog"
             aria-modal="true"
             aria-labelledby="acq-delete-modal-title"
@@ -823,7 +863,7 @@
                 </div>
 
                 <div>
-                    <h3 id="acq-delete-modal-title" class="text-sm font-bold text-content-heading">Delete Acquisition Record</h3>
+                    <h2 id="acq-delete-modal-title" class="text-sm font-bold text-content-heading">Delete Acquisition Record</h2>
                     <p class="text-xs text-content-body mt-1">Are you sure you want to delete this acquisition record? This action cannot be undone.</p>
                 </div>
 
