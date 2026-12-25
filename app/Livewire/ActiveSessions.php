@@ -484,7 +484,7 @@ class ActiveSessions extends Component
         $paginatedSessions = $this->paginatedSessions;
 
         return view('livewire.active-sessions', [
-            'sessions'        => $paginatedSessions->items(),
+            'sessions'         => $paginatedSessions->items(),
             'sessionPaginator' => $paginatedSessions,
             'hasOtherSessions' => $this->hasOtherSessions,
         ]);
