@@ -44,18 +44,15 @@ Route::get('/health', function () {
         DB::connection()->getPdo();
     } catch (\Throwable $e) {
         $dbHealthy = false;
-        Log::error('Health check database failure: ' . $e->getMessage(), [
-            'exception' => $e,
-        ]);
+        Log::warning('Health check database failure: ' . $e->getMessage());
     }
 
     return response()->json([
         'status'    => $dbHealthy ? 'ok' : 'error',
-        'app'       => config('app.name', 'laravel'),
         'database'  => $dbHealthy ? 'connected' : 'disconnected',
         'timestamp' => now()->toIso8601String(),
     ], $dbHealthy ? 200 : 503)->header('Cache-Control', 'no-store, no-cache, must-revalidate');
-})->name('health');
+})->middleware('throttle:60,1')->name('health');
 
 Route::middleware('guest')->group(function () {
     Route::get('/', LoginComponent::class)->name('login');
