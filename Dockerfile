@@ -56,7 +56,7 @@ WORKDIR /var/www/html
 COPY . .
 COPY --from=frontend /app/public/build ./public/build
 
-RUN if [ "$INSTALL_DEV" = "1" ]; then \
+RUN if [ "$INSTALL_DEV" = "0" ]; then \
         composer install --optimize-autoloader --no-interaction --prefer-dist; \
     else \
         composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist; \

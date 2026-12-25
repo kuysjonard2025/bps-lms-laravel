@@ -468,13 +468,17 @@ class PatronPortal extends Component
                         ? "(NOT {$returnedExpr} AND LOWER(COALESCE(cir.status, '')) = 'overdue')"
                         : '0 = 1'));
 
-            $bindings = $dueCol ? [$now] : [];
+            // Repeat $now once for each occurrence of $overdueExpr in the CASE statement.
+            $bindings = [];
+            if ($dueCol) {
+                $bindings = [$now, $now];
+            }
 
             $summary = (clone $base)
                 ->selectRaw("
-                    SUM(CASE WHEN {$returnedExpr} THEN 1 ELSE 0 END) as returned_count,
-                    SUM(CASE WHEN {$overdueExpr} THEN 1 ELSE 0 END) as overdue_count,
-                    SUM(CASE WHEN NOT {$returnedExpr} AND NOT {$overdueExpr} THEN 1 ELSE 0 END) as borrowed_count
+                    COALESCE(SUM(CASE WHEN {$returnedExpr} THEN 1 ELSE 0 END), 0) as returned_count,
+                    COALESCE(SUM(CASE WHEN {$overdueExpr} THEN 1 ELSE 0 END), 0) as overdue_count,
+                    COALESCE(SUM(CASE WHEN NOT {$returnedExpr} AND NOT {$overdueExpr} THEN 1 ELSE 0 END), 0) as borrowed_count
                 ", $bindings)
                 ->first();
 
