@@ -50,7 +50,7 @@ class AccessionTrendChart extends Component
         }
 
         $user = Auth::user();
-        $allowedRoles = ['admin', 'super-admin', 'librarian', 'staff'];
+        $allowedRoles = ['librarian', 'assistant'];
 
         $hasAccess = method_exists($user, 'hasAnyRole')
             ? $user->hasAnyRole($allowedRoles)
