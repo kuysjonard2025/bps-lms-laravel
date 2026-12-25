@@ -35,7 +35,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Spatie\Permission\Middleware\RoleMiddleware;
-use Throwable;
 
 // UptimeRobot Health Check (unauthenticated, no-cache)
 Route::get('/health', function () {
@@ -43,7 +42,7 @@ Route::get('/health', function () {
 
     try {
         DB::connection()->getPdo();
-    } catch (Throwable $e) {
+    } catch (\Throwable $e) {
         $dbHealthy = false;
         Log::error('Health check database failure: ' . $e->getMessage(), [
             'exception' => $e,
