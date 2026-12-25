@@ -14,6 +14,8 @@ RUN npm run build
 # --- Stage 2: Application Runtime ---
 FROM php:8.3-fpm-alpine
 
+ARG INSTALL_DEV=1
+
 RUN apk add --no-cache \
     nginx \
     supervisor \
@@ -54,7 +56,11 @@ WORKDIR /var/www/html
 COPY . .
 COPY --from=frontend /app/public/build ./public/build
 
-RUN composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
+RUN if [ "$INSTALL_DEV" = "1" ]; then \
+        composer install --optimize-autoloader --no-interaction --prefer-dist; \
+    else \
+        composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist; \
+    fi
 
 RUN mkdir -p /var/www/html/storage/logs \
              /var/www/html/storage/framework/cache/data \
