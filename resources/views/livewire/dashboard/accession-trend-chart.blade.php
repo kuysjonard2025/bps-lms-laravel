@@ -1,5 +1,14 @@
 {{-- resources/views/livewire/dashboard/accession-trend-chart.blade.php --}}
-<div class="bg-surface-card rounded-2xl border border-surface-border shadow-xs p-5 space-y-4">
+@php
+    $trendCategories = $chartData['categories'] ?? [];
+    $trendSeries = $chartData['series'] ?? [];
+    $trendHash = md5($timeframe . '|' . json_encode([$trendCategories, $trendSeries]));
+@endphp
+
+<div
+    wire:key="accession-trend-chart-{{ $trendHash }}"
+    class="bg-surface-card rounded-2xl border border-surface-border shadow-xs p-4 sm:p-5 space-y-4"
+>
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
             <h2 class="text-base font-semibold text-content-heading">Accession Trend</h2>
@@ -34,7 +43,7 @@
             }"
             @click.outside="open = false"
             @keydown.escape.prevent="open = false"
-            class="relative flex items-center gap-2"
+            class="relative flex items-center gap-2 self-start sm:self-auto"
         >
             <div wire:loading wire:target="timeframe" class="flex items-center">
                 <span class="w-3.5 h-3.5 rounded-full border-2 border-brand-primary border-t-transparent animate-spin" aria-hidden="true"></span>
@@ -89,17 +98,14 @@
     </div>
 
     <div
+        wire:ignore
         x-data="{
             chart: null,
-            observer: null,
-            latestData: @js($chartData),
-            isDark() {
-                return document.documentElement.classList.contains('dark');
-            },
+            payload: @js([
+                'categories' => $trendCategories,
+                'series' => $trendSeries,
+            ]),
             buildOptions(data) {
-                const dark = this.isDark();
-                const labelColor = dark ? '#94A3B8' : '#64748B';
-                const gridColor = dark ? '#334155' : '#E1E9F2';
                 const categories = Array.isArray(data?.categories) ? data.categories : [];
                 const seriesData = Array.isArray(data?.series) ? data.series.map(n => Number(n) || 0) : [];
 
@@ -110,11 +116,11 @@
                         toolbar: { show: false },
                         fontFamily: 'inherit',
                         background: 'transparent',
-                        animations: { enabled: true, speed: 350 },
+                        animations: { enabled: true, speed: 300 },
+                        redrawOnParentResize: true,
+                        redrawOnWindowResize: true,
                     },
-                    theme: {
-                        mode: dark ? 'dark' : 'light',
-                    },
+                    theme: { mode: 'light' },
                     stroke: {
                         curve: 'smooth',
                         width: 2.5,
@@ -129,7 +135,7 @@
                         type: 'gradient',
                         gradient: {
                             shadeIntensity: 1,
-                            opacityFrom: dark ? 0.25 : 0.32,
+                            opacityFrom: 0.32,
                             opacityTo: 0.03,
                             stops: [0, 90, 100],
                         },
@@ -142,7 +148,7 @@
                         axisTicks: { show: false },
                         labels: {
                             style: {
-                                colors: labelColor,
+                                colors: '#64748B',
                                 fontSize: '11px',
                             },
                         },
@@ -153,31 +159,31 @@
                         decimalsInFloat: 0,
                         labels: {
                             style: {
-                                colors: labelColor,
+                                colors: '#64748B',
                                 fontSize: '11px',
                             },
                             formatter: (val) => Math.round(Number(val) || 0).toLocaleString(),
                         },
                     },
                     grid: {
-                        borderColor: gridColor,
+                        borderColor: '#E6EEF7',
                         strokeDashArray: 4,
                     },
                     tooltip: {
-                        theme: dark ? 'dark' : 'light',
+                        theme: 'light',
                         y: {
                             formatter: (val) => (Number(val) || 0).toLocaleString() + ' Accessions',
                         },
                     },
                 };
             },
-            renderChart(data, attempt = 0) {
+            mountChart(attempt = 0) {
                 const el = this.$refs.trendChartCanvas;
                 if (!el) return;
 
                 if (typeof ApexCharts === 'undefined') {
                     if (attempt < 40) {
-                        setTimeout(() => this.renderChart(data, attempt + 1), 100);
+                        setTimeout(() => this.mountChart(attempt + 1), 100);
                     }
                     return;
                 }
@@ -187,29 +193,20 @@
                     this.chart = null;
                 }
 
-                this.latestData = data || { categories: [], series: [] };
-                this.chart = new ApexCharts(el, this.buildOptions(this.latestData));
+                this.chart = new ApexCharts(el, this.buildOptions(this.payload));
                 this.chart.render();
             },
-            mount() {
-                this.$nextTick(() => {
-                    this.renderChart(this.latestData);
-                });
-
-                this.observer = new MutationObserver(() => {
-                    if (this.chart) {
-                        this.chart.updateOptions(this.buildOptions(this.latestData), false, false);
-                    }
-                });
-                this.observer.observe(document.documentElement, {
-                    attributes: true,
-                    attributeFilter: ['class'],
-                });
-            }
+            init() {
+                this.$nextTick(() => this.mountChart());
+            },
+            destroy() {
+                this.chart?.destroy();
+                this.chart = null;
+            },
         }"
-        x-init="mount()"
-        class="w-full min-h-[280px]"
+        x-on:livewire:navigating.window="destroy()"
+        class="trend-chart-canvas w-full min-h-[280px]"
     >
-        <div x-ref="trendChartCanvas" wire:ignore></div>
+        <div x-ref="trendChartCanvas"></div>
     </div>
 </div>

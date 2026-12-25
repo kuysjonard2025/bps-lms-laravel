@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Livewire\Helpers\SanitizesInputs;
+use App\Mail\OverdueNoticeMail;
 use App\Models\Accession;
 use App\Models\Circulation;
 use App\Models\Patron;
@@ -12,6 +13,7 @@ use Illuminate\Pagination\LengthAwarePaginator as Paginator;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -21,7 +23,7 @@ use Throwable;
 
 class Dashboard extends Component
 {
-    use WithPagination, SanitizesInputs;
+    use SanitizesInputs, WithPagination;
 
     public string $search = '';
 
@@ -71,6 +73,26 @@ class Dashboard extends Component
         return DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
     }
 
+    private function dispatchOverdueMail(Circulation $circulation, string $recipientEmail, bool $includeStaffCc = true): void
+    {
+        $circulation->loadMissing(['patron.patronType', 'accession.catalog', 'user']);
+
+        $mailerName = (string) config('mail.default', 'smtp');
+        $mailable = new OverdueNoticeMail($circulation);
+
+        $pending = Mail::mailer($mailerName)->to($recipientEmail);
+
+        if ($includeStaffCc) {
+            $staffEmail = $this->normalizeLower(Auth::user()?->email ?? '', 100);
+
+            if ($staffEmail !== '' && $staffEmail !== $recipientEmail && filter_var($staffEmail, FILTER_VALIDATE_EMAIL)) {
+                $pending->cc($staffEmail);
+            }
+        }
+
+        $pending->send($mailable);
+    }
+
     public function updatedSearch(): void
     {
         $this->search = $this->normalizeLower($this->search);
@@ -114,6 +136,140 @@ class Dashboard extends Component
         $this->resetPage('overdueAlertsPage');
     }
 
+    public function sendOverdueEmail(int $circulationId): void
+    {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
+        try {
+            $circulation = Circulation::query()
+                ->with(['patron.patronType', 'accession.catalog', 'user'])
+                ->whereNull('returned_at')
+                ->where('due_at', '<', now())
+                ->find($circulationId);
+
+            if (! $circulation) {
+                $this->dispatch('toast', type: 'error', message: 'Overdue record not found or already returned.');
+
+                return;
+            }
+
+            $email = $this->normalizeLower($circulation->patron?->email ?? '', 100);
+
+            if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $this->dispatch('toast', type: 'error', message: 'This patron does not have a valid email address on file.');
+
+                return;
+            }
+
+            $this->dispatchOverdueMail($circulation, $email, includeStaffCc: true);
+
+            $patronName = trim(($circulation->patron?->first_name ?? '') . ' ' . ($circulation->patron?->last_name ?? ''));
+            $displayName = $patronName !== '' ? Str::title($patronName) : $email;
+
+            $this->dispatch('toast', type: 'success', message: "Overdue notice sent to {$displayName}.");
+        } catch (Throwable $e) {
+            Log::error('Failed to send overdue email: ' . $e->getMessage(), [
+                'circulation_id' => $circulationId,
+                'exception'      => $e,
+            ]);
+
+            $this->dispatch('toast', type: 'error', message: 'Unable to send overdue email. Please check mail settings.');
+        }
+    }
+
+    public function sendAllOverdueEmails(): void
+    {
+        if (! $this->ensureAuthorized()) {
+            return;
+        }
+
+        try {
+            $overdues = Circulation::query()
+                ->with(['patron.patronType', 'accession.catalog', 'user'])
+                ->whereNull('returned_at')
+                ->where('due_at', '<', now())
+                ->get();
+
+            if ($overdues->isEmpty()) {
+                $this->dispatch('toast', type: 'error', message: 'There are no overdue records to notify.');
+
+                return;
+            }
+
+            $sent = 0;
+            $skipped = 0;
+            $failed = 0;
+            $isSandbox = (string) config('mail.mailers.smtp.host') === 'sandbox.smtp.mailtrap.io';
+            $delayMicroseconds = $isSandbox ? 1200000 : 250000;
+
+            foreach ($overdues as $index => $circulation) {
+                $email = $this->normalizeLower($circulation->patron?->email ?? '', 100);
+
+                if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    $skipped++;
+                    continue;
+                }
+
+                if ($index > 0) {
+                    usleep($delayMicroseconds);
+                }
+
+                try {
+                    $this->dispatchOverdueMail($circulation, $email, includeStaffCc: false);
+                    $sent++;
+                } catch (Throwable $mailException) {
+                    $isRateLimited = str_contains($mailException->getMessage(), 'Too many emails per second');
+
+                    if ($isRateLimited) {
+                        sleep(2);
+
+                        try {
+                            $this->dispatchOverdueMail($circulation, $email, includeStaffCc: false);
+                            $sent++;
+                            continue;
+                        } catch (Throwable $retryException) {
+                            $mailException = $retryException;
+                        }
+                    }
+
+                    $failed++;
+                    Log::error('Failed to send overdue email in bulk: ' . $mailException->getMessage(), [
+                        'circulation_id' => $circulation->id,
+                        'exception'      => $mailException,
+                    ]);
+                }
+            }
+
+            if ($sent === 0) {
+                $message = $failed > 0
+                    ? 'Failed to send overdue notices due to mail rate limits or SMTP settings.'
+                    : 'No valid patron email addresses found for overdue items.';
+
+                $this->dispatch('toast', type: 'error', message: $message);
+
+                return;
+            }
+
+            $message = "Sent {$sent} overdue " . Str::plural('notice', $sent) . '.';
+            if ($skipped > 0) {
+                $message .= " Skipped {$skipped} without a valid email.";
+            }
+            if ($failed > 0) {
+                $message .= " {$failed} failed to send.";
+            }
+
+            $this->dispatch('toast', type: $failed > 0 ? 'error' : 'success', message: $message);
+        } catch (Throwable $e) {
+            Log::error('Failed to send bulk overdue emails: ' . $e->getMessage(), [
+                'exception' => $e,
+            ]);
+
+            $this->dispatch('toast', type: 'error', message: 'An error occurred while sending overdue notices.');
+        }
+    }
+
     #[Layout('components.layouts.app')]
     #[Title('Dashboard')]
     public function render()
@@ -126,16 +282,20 @@ class Dashboard extends Component
         $activeBorrows = 0;
         $overdueBooks = 0;
         $totalPatrons = 0;
+
         /** @var LengthAwarePaginator $overdueAlerts */
         $overdueAlerts = new Paginator([], 0, $this->alertPerPage, 1, [
             'pageName' => 'overdueAlertsPage',
         ]);
+
         /** @var LengthAwarePaginator $recentTransactions */
         $recentTransactions = new Paginator([], 0, $this->perPage, 1, [
             'pageName' => 'dashboardTransactionsPage',
         ]);
 
-        if (! $this->ensureAuthorized()) {
+        $authorized = $this->ensureAuthorized();
+
+        if (! $authorized) {
             return view('livewire.dashboard', [
                 'totalAccessioned'   => $totalAccessioned,
                 'unaccessionedCount' => $unaccessionedCount,

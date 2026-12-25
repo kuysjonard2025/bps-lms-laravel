@@ -4,6 +4,7 @@ namespace App\Livewire\Dashboard;
 
 use App\Models\Accession;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
 use Throwable;
@@ -44,11 +45,14 @@ class AccessionChart extends Component
                     $label = $assetType?->name
                         ?? $assetType?->title
                         ?? $accession->catalog?->asset_type
-                        ?? 'Uncategorized';
+                        ?? 'uncategorized';
 
                     $cleaned = trim((string) $label);
+                    if ($cleaned === '') {
+                        return 'Uncategorized';
+                    }
 
-                    return $cleaned !== '' ? $cleaned : 'Uncategorized';
+                    return Str::title(Str::lower($cleaned));
                 })
                 ->map(fn ($items) => $items->count())
                 ->sortDesc();

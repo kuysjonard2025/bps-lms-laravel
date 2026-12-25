@@ -6,7 +6,7 @@
 <div class="space-y-6">
 
     {{-- Top Page Header --}}
-    <section aria-label="Dashboard overview header" class="bg-surface-card rounded-2xl border border-surface-border shadow-2xs px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <section aria-label="Dashboard overview header" class="bg-surface-card rounded-2xl border border-surface-border shadow-2xs px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
             <h1 class="text-lg font-semibold text-content-heading tracking-tight">Library Dashboard</h1>
             <p class="text-xs text-content-body mt-0.5">
@@ -84,19 +84,37 @@
         {{-- Overdue Alerts Section --}}
         <section
             aria-label="Overdue alerts"
-            class="bg-surface-card rounded-2xl border border-surface-border shadow-2xs p-5 flex flex-col space-y-4"
+            class="bg-surface-card rounded-2xl border border-surface-border shadow-2xs p-4 sm:p-5 flex flex-col space-y-4"
         >
-            <div class="flex items-center justify-between gap-2">
-                <div>
-                    <h2 class="text-base font-semibold text-content-heading flex items-center gap-2">
-                        <span class="w-2 h-2 rounded-full bg-brand-secondary animate-pulse" aria-hidden="true"></span>
-                        Overdue Alerts
-                    </h2>
-                    <p class="text-xs text-content-body mt-0.5">Priority unreturned loans</p>
+            <div class="flex flex-col gap-3">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-base font-semibold text-content-heading flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-brand-secondary animate-pulse" aria-hidden="true"></span>
+                            Overdue Alerts
+                        </h2>
+                        <p class="text-xs text-content-body mt-0.5">Priority unreturned loans</p>
+                    </div>
+                    <span class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-brand-secondary/15 text-brand-secondary whitespace-nowrap tabular-nums">
+                        {{ $overdueAlerts->total() }} Urgent
+                    </span>
                 </div>
-                <span class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-brand-secondary/15 text-brand-secondary whitespace-nowrap tabular-nums">
-                    {{ $overdueAlerts->total() }} Urgent
-                </span>
+
+                @if ($overdueAlerts->total() > 0)
+                    <button
+                        type="button"
+                        wire:click="sendAllOverdueEmails"
+                        wire:loading.attr="disabled"
+                        wire:target="sendAllOverdueEmails"
+                        class="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-brand-primary hover:bg-brand-primary-hover text-white transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
+                    >
+                        <span wire:loading.remove wire:target="sendAllOverdueEmails">Notify All Overdue Patrons</span>
+                        <span wire:loading.inline-flex wire:target="sendAllOverdueEmails" class="items-center gap-1.5">
+                            <span class="w-3 h-3 rounded-full border-2 border-white border-t-transparent animate-spin" aria-hidden="true"></span>
+                            Sending Notices...
+                        </span>
+                    </button>
+                @endif
             </div>
 
             {{-- Subtle Loading Bar for Overdue Alerts --}}
@@ -110,8 +128,10 @@
                     @php
                         $alertBorrower = trim(($alert->patron?->first_name ?? '') . ' ' . ($alert->patron?->last_name ?? ''));
                         $alertTitle = $alert->accession?->catalog?->title ? Str::title($alert->accession->catalog->title) : 'Unknown Title';
+                        $patronEmail = trim((string) ($alert->patron?->email ?? ''));
+                        $hasValidEmail = $patronEmail !== '' && filter_var($patronEmail, FILTER_VALIDATE_EMAIL);
                     @endphp
-                    <article wire:key="overdue-alert-{{ $alert->id }}" class="p-3.5 rounded-xl border border-brand-secondary/20 bg-brand-secondary/5 flex flex-col justify-between gap-2 transition-colors hover:border-brand-secondary/40 hover:bg-brand-secondary/10">
+                    <article wire:key="overdue-alert-{{ $alert->id }}" class="p-3.5 rounded-xl border border-brand-secondary/20 bg-brand-secondary/5 flex flex-col justify-between gap-2.5 transition-colors hover:border-brand-secondary/40 hover:bg-brand-secondary/10">
                         <div>
                             <p class="text-xs font-semibold text-content-heading">
                                 {{ $alertBorrower !== '' ? Str::title($alertBorrower) : 'Borrower' }}
@@ -125,9 +145,31 @@
                                 </p>
                             @endif
                         </div>
+
                         <div class="flex items-center justify-between gap-2 text-[11px] text-brand-secondary font-medium pt-2 border-t border-surface-border/70">
                             <span>Due: {{ $alert->due_at ? $alert->due_at->format('M d, Y') : 'N/A' }}</span>
                             <span>{{ $alert->due_at ? $alert->due_at->diffForHumans() : '' }}</span>
+                        </div>
+
+                        <div class="flex items-center justify-between gap-2 pt-1">
+                            <span class="text-[11px] text-content-muted truncate" title="{{ $hasValidEmail ? $patronEmail : 'No valid email on file' }}">
+                                {{ $hasValidEmail ? $patronEmail : 'No email' }}
+                            </span>
+
+                            <button
+                                type="button"
+                                wire:click="sendOverdueEmail({{ $alert->id }})"
+                                wire:loading.attr="disabled"
+                                wire:target="sendOverdueEmail({{ $alert->id }})"
+                                @if (! $hasValidEmail) disabled @endif
+                                class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary {{ $hasValidEmail ? 'bg-surface-card text-brand-primary border border-brand-primary/30 hover:bg-brand-tint-light cursor-pointer' : 'bg-surface-canvas text-content-muted border border-surface-border opacity-60 cursor-not-allowed' }}"
+                            >
+                                <span wire:loading.remove wire:target="sendOverdueEmail({{ $alert->id }})">Send Email</span>
+                                <span wire:loading.inline-flex wire:target="sendOverdueEmail({{ $alert->id }})" class="items-center gap-1">
+                                    <span class="w-2.5 h-2.5 rounded-full border-2 border-brand-primary border-t-transparent animate-spin" aria-hidden="true"></span>
+                                    Sending...
+                                </span>
+                            </button>
                         </div>
                     </article>
                 @empty
@@ -157,6 +199,7 @@
                             <button
                                 type="button"
                                 wire:click="$set('alertPerPage', {{ $size }})"
+                                wire:loading.attr="disabled"
                                 class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $alertPerPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
                             >
                                 {{ $size }}
@@ -215,7 +258,7 @@
                     { value: 'returned', label: 'Returned' },
                 ]
             }"
-            class="xl:col-span-2 bg-surface-card rounded-2xl border border-surface-border shadow-2xs p-5 space-y-4"
+            class="xl:col-span-2 bg-surface-card rounded-2xl border border-surface-border shadow-2xs p-4 sm:p-5 space-y-4"
         >
             <div class="flex flex-col gap-3">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -361,6 +404,7 @@
                                         <button
                                             type="button"
                                             wire:click="resetFilters"
+                                            wire:loading.attr="disabled"
                                             class="mt-3 inline-flex items-center px-3 py-1.5 rounded-xl text-xs font-semibold bg-brand-primary text-white hover:bg-brand-primary-hover transition cursor-pointer"
                                         >
                                             Reset Filters
@@ -392,6 +436,7 @@
                             <button
                                 type="button"
                                 wire:click="$set('perPage', {{ $size }})"
+                                wire:loading.attr="disabled"
                                 class="px-2 py-0.5 rounded-md border border-surface-border text-[11px] font-semibold transition cursor-pointer {{ $perPage === $size ? 'bg-brand-primary text-white border-brand-primary' : 'bg-surface-card text-content-heading hover:bg-brand-tint-light' }}"
                             >
                                 {{ $size }}

@@ -32,12 +32,13 @@ class DatabaseSeeder extends Seeder
         );
 
         // 3. Explicitly assign the Spatie role to guarantee the pivot record exists
-        if (!$admin->hasRole('librarian')) {
+        if (! $admin->hasRole('librarian')) {
             $admin->assignRole('librarian');
         }
 
         $this->call([
             PatronTypeSeeder::class,
+            DataSeeder::class,
         ]);
     }
 }

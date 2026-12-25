@@ -40,6 +40,29 @@
 	}
 }
 
+@layer components {
+	.accession-chart-canvas .apexcharts-yaxis-texts-g text,
+	.accession-chart-canvas .apexcharts-yaxis-texts-g tspan,
+	.accession-chart-canvas .apexcharts-yaxis-label {
+		fill: var(--color-content-heading) !important;
+		color: var(--color-content-heading) !important;
+		opacity: 1 !important;
+		font-weight: 600 !important;
+	}
+
+	.accession-chart-canvas .apexcharts-xaxis-texts-g text,
+	.accession-chart-canvas .apexcharts-xaxis-texts-g tspan,
+	.accession-chart-canvas .apexcharts-xaxis-label {
+		fill: var(--color-content-body) !important;
+		color: var(--color-content-body) !important;
+		opacity: 1 !important;
+	}
+
+	.accession-chart-canvas .apexcharts-series path {
+		opacity: 1 !important;
+	}
+}
+
 .sidebar-scroll-autohide {
 	scrollbar-width: none;
 	-ms-overflow-style: none;
