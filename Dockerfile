@@ -1,3 +1,5 @@
+# Dockerfile
+
 # --- Stage 1: Build Frontend Assets ---
 FROM node:22-alpine AS frontend
 
@@ -10,36 +12,28 @@ COPY . .
 RUN npm run build
 
 # --- Stage 2: Application Runtime ---
-FROM php:8.3-fpm-alpine
+FROM php:8.3-fpm
 
 ARG INSTALL_DEV=1
 
-RUN apk add --no-cache \
+RUN apt-get update && apt-get install -y --no-install-recommends \
         nginx \
         supervisor \
         curl \
-        libpng \
-        libjpeg-turbo \
-        freetype \
-        libxml2 \
-        oniguruma \
-        libzip \
-        libpq \
-        mariadb-connector-c \
-        postgresql-client \
-        mysql-client \
-    && apk add --no-cache --virtual .build-deps \
+        ca-certificates \
         libpng-dev \
-        libjpeg-turbo-dev \
-        freetype-dev \
+        libjpeg62-turbo-dev \
+        libfreetype6-dev \
         libxml2-dev \
-        oniguruma-dev \
+        libonig-dev \
         libzip-dev \
-        postgresql-dev \
-        mariadb-connector-c-dev \
+        libpq-dev \
+        default-mysql-client \
+        postgresql-client \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" pdo pdo_mysql pdo_pgsql bcmath opcache zip gd \
-    && apk del --no-network .build-deps
+    && apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false \
+    && rm -rf /var/lib/apt/lists/*
 
 # Ensure PHP-FPM listens on 127.0.0.1:9000 and disables noisy access logs
 RUN sed -i 's|^listen = .*|listen = 127.0.0.1:9000|g' /usr/local/etc/php-fpm.d/www.conf \
@@ -69,8 +63,8 @@ RUN mkdir -p /var/www/html/storage/logs \
     && chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache \
     && chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache
 
-RUN rm -f /etc/nginx/http.d/*.conf
-COPY docker/nginx.conf /etc/nginx/http.d/default.conf
+RUN rm -f /etc/nginx/sites-enabled/default /etc/nginx/conf.d/*.conf
+COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
