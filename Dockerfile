@@ -1,5 +1,3 @@
-# Dockerfile
-
 # --- Stage 1: Build Frontend Assets ---
 FROM node:22-alpine AS frontend
 
@@ -17,19 +15,19 @@ FROM php:8.3-fpm-alpine
 ARG INSTALL_DEV=1
 
 RUN apk add --no-cache \
-    nginx \
-    supervisor \
-    curl \
-    libpng \
-    libjpeg-turbo \
-    freetype \
-    libxml2 \
-    oniguruma \
-    libzip \
-    libpq \
-    mariadb-connector-c \
-    postgresql-client \
-    mysql-client \
+        nginx \
+        supervisor \
+        curl \
+        libpng \
+        libjpeg-turbo \
+        freetype \
+        libxml2 \
+        oniguruma \
+        libzip \
+        libpq \
+        mariadb-connector-c \
+        postgresql-client \
+        mysql-client \
     && apk add --no-cache --virtual .build-deps \
         libpng-dev \
         libjpeg-turbo-dev \
@@ -41,7 +39,7 @@ RUN apk add --no-cache \
         mariadb-connector-c-dev \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" pdo pdo_mysql pdo_pgsql bcmath opcache zip gd \
-    && apk del .build-deps
+    && apk del --no-network .build-deps
 
 # Ensure PHP-FPM listens on 127.0.0.1:9000 and disables noisy access logs
 RUN sed -i 's|^listen = .*|listen = 127.0.0.1:9000|g' /usr/local/etc/php-fpm.d/www.conf \
