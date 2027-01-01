@@ -1,6 +1,6 @@
 {{-- resources/views/livewire/kiosk/kiosk-login.blade.php --}}
 <div
-    x-data="{ showPassword: false, showPin: false }"
+    x-data="{ showPassword: false, showAccessCode: false }"
     class="flex flex-col items-center justify-center min-h-screen bg-surface-canvas p-4 sm:p-6 relative select-none"
 >
     <!-- Top-Right Navigation to Main Route -->
@@ -21,7 +21,7 @@
         </div>
 
         <h2 class="text-xl sm:text-2xl font-extrabold text-content-heading tracking-tight mb-1">Patron Logs Kiosk</h2>
-        <p class="text-xs text-content-body mb-6">Sign in with a Librarian or Assistant account and enter the Kiosk PIN.</p>
+        <p class="text-xs text-content-body mb-6">Sign in with a Librarian or Assistant account and enter the Kiosk Access Code.</p>
 
         <form wire:submit="authenticate" class="space-y-4 text-left" novalidate>
             <div>
@@ -72,30 +72,31 @@
             </div>
 
             <div>
-                <label for="kiosk-login-pin" class="block text-xs font-semibold text-content-heading mb-1">
-                    Kiosk Access PIN <span class="text-brand-secondary">*</span>
+                <label for="kiosk-login-access-code" class="block text-xs font-semibold text-content-heading mb-1">
+                    Kiosk Access Code <span class="text-brand-secondary">*</span>
                 </label>
                 <div class="relative">
                     <input
-                        id="kiosk-login-pin"
-                        :type="showPin ? 'text' : 'password'"
-                        wire:model="pin"
-                        wire:keydown.escape="$set('pin', '')"
-                        placeholder="Enter kiosk PIN..."
+                        id="kiosk-login-access-code"
+                        :type="showAccessCode ? 'text' : 'password'"
+                        wire:model="access_code"
+                        wire:keydown.escape="$set('access_code', '')"
+                        placeholder="Enter letters & numbers..."
                         autocomplete="current-password"
                         class="w-full px-10 py-3 bg-surface-canvas border border-surface-border rounded-xl text-center text-base sm:text-lg font-mono tracking-widest text-content-heading placeholder:text-content-muted focus:bg-surface-card focus:outline-none focus:ring-4 focus:ring-brand-primary/15 focus:border-brand-primary transition"
                     >
                     <button
                         type="button"
-                        @click="showPin = !showPin"
-                        :aria-label="showPin ? 'Hide kiosk access PIN' : 'Show kiosk access PIN'"
+                        @click="showAccessCode = !showAccessCode"
+                        :aria-label="showAccessCode ? 'Hide kiosk access code' : 'Show kiosk access code'"
                         class="absolute inset-y-0 right-0 flex items-center pr-3 text-content-muted hover:text-content-heading cursor-pointer rounded-r-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary"
                     >
-                        <x-heroicon-o-eye x-show="!showPin" class="w-4 h-4" aria-hidden="true" />
-                        <x-heroicon-o-eye-slash x-show="showPin" x-cloak class="w-4 h-4" aria-hidden="true" />
+                        <x-heroicon-o-eye x-show="!showAccessCode" class="w-4 h-4" aria-hidden="true" />
+                        <x-heroicon-o-eye-slash x-show="showAccessCode" x-cloak class="w-4 h-4" aria-hidden="true" />
                     </button>
                 </div>
-                @error('pin')
+                <p class="text-[11px] text-content-muted mt-1 text-center">Letters and numbers only.</p>
+                @error('access_code')
                     <span class="text-brand-secondary text-xs block mt-1.5 font-medium">{{ $message }}</span>
                 @enderror
             </div>

@@ -1,4 +1,4 @@
-<?php
+<?php // app/Models/Adviser.php
 
 namespace App\Models;
 
@@ -30,7 +30,7 @@ class Adviser extends Model
 
     public function getFullNameAttribute(): string
     {
-        $middle = $this->middle_name ? " {$this->middle_name}" : '';
+        $middle = filled($this->middle_name) ? " {$this->middle_name}" : '';
 
         return trim("{$this->first_name}{$middle} {$this->last_name}");
     }

@@ -627,7 +627,9 @@
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                             <div>
-                                <label for="adv-phone" class="block text-xs font-semibold text-content-heading mb-1">Contact Number</label>
+                                <label for="adv-phone" class="block text-xs font-semibold text-content-heading mb-1">
+                                    Contact Number <span class="text-brand-secondary">*</span>
+                                </label>
                                 <input
                                     id="adv-phone"
                                     type="text"
@@ -639,12 +641,15 @@
                                 @error('contact_number') <span class="text-[11px] text-brand-secondary mt-1 block font-medium">{{ $message }}</span> @enderror
                             </div>
                             <div>
-                                <label for="adv-email" class="block text-xs font-semibold text-content-heading mb-1">Email Address</label>
+                                <label for="adv-email" class="block text-xs font-semibold text-content-heading mb-1">
+                                    Email Address <span class="text-brand-secondary">*</span>
+                                </label>
                                 <input
                                     id="adv-email"
                                     type="email"
                                     wire:model="email"
                                     maxlength="100"
+                                    required
                                     placeholder="adviser@school.edu.ph"
                                     class="w-full text-xs rounded-xl bg-surface-canvas text-content-heading placeholder:text-content-muted border p-2.5 focus:bg-surface-card focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/15 outline-none transition @error('email') border-brand-secondary bg-brand-secondary/5 @else border-surface-border @enderror"
                                 >

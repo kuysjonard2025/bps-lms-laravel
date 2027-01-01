@@ -6,6 +6,7 @@ use App\Models\Adviser;
 use App\Models\Department;
 use Faker\Factory as FakerFactory;
 use Illuminate\Database\Seeder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -37,12 +38,21 @@ class AdviserSeeder extends Seeder
         $targetCount = 30;
         $created = 0;
         $attempts = 0;
-        $maxAttempts = $targetCount * 15;
+        $maxAttempts = $targetCount * 20;
+
+        $usedContacts = Adviser::query()
+            ->whereNotNull('contact_number')
+            ->pluck('contact_number')
+            ->map(fn ($v) => preg_replace('/\D+/', '', trim((string) $v)) ?? '')
+            ->filter()
+            ->flip()
+            ->all();
 
         $usedEmails = Adviser::query()
             ->whereNotNull('email')
             ->pluck('email')
             ->map(fn ($v) => Str::lower(trim((string) $v)))
+            ->filter()
             ->flip()
             ->all();
 
@@ -52,6 +62,7 @@ class AdviserSeeder extends Seeder
                 $departmentIds,
                 $targetCount,
                 $maxAttempts,
+                &$usedContacts,
                 &$usedEmails,
                 &$created,
                 &$attempts
@@ -59,7 +70,7 @@ class AdviserSeeder extends Seeder
                 while ($created < $targetCount && $attempts < $maxAttempts) {
                     $attempts++;
 
-                    $departmentId = $departmentIds[array_rand($departmentIds)];
+                    $departmentId = (int) $departmentIds[array_rand($departmentIds)];
 
                     $firstName = Str::lower(trim(mb_substr($faker->firstName(), 0, 100)));
                     $middleName = random_int(1, 100) <= 80
@@ -86,48 +97,69 @@ class AdviserSeeder extends Seeder
                         continue;
                     }
 
-                    $contactNumber = random_int(1, 100) <= 85
-                        ? Str::lower(substr(
-                            '09' . str_pad((string) random_int(100000000, 999999999), 9, '0', STR_PAD_LEFT),
-                            0,
-                            20
-                        ))
-                        : null;
+                    $contactNumber = null;
+                    for ($c = 0; $c < 20; $c++) {
+                        $candidateContact = '09' . str_pad(
+                            (string) random_int(100000000, 999999999),
+                            9,
+                            '0',
+                            STR_PAD_LEFT
+                        );
+                        $candidateContact = substr($candidateContact, 0, 20);
 
-                    $email = null;
-                    if (random_int(1, 100) <= 90) {
-                        for ($i = 0; $i < 15; $i++) {
-                            $local = preg_replace('/[^a-z0-9]/', '', $firstName . '.' . $lastName);
-                            $local = substr($local ?: 'adviser', 0, 30);
-                            $candidateEmail = Str::lower(substr(
-                                "{$local}.{$created}.{$attempts}." . random_int(10, 999) . '@bps-lms.edu.ph',
-                                0,
-                                100
-                            ));
-
-                            if (! isset($usedEmails[$candidateEmail])) {
-                                $email = $candidateEmail;
-                                $usedEmails[$candidateEmail] = true;
-                                break;
-                            }
+                        if (! isset($usedContacts[$candidateContact])) {
+                            $contactNumber = $candidateContact;
+                            break;
                         }
                     }
 
-                    $adviser = Adviser::firstOrCreate(
-                        [
-                            'department_id' => $departmentId,
-                            'first_name'    => $firstName,
-                            'middle_name'   => $middleName,
-                            'last_name'     => $lastName,
-                        ],
-                        [
-                            'contact_number' => $contactNumber,
-                            'email'          => $email,
-                        ]
-                    );
+                    if ($contactNumber === null) {
+                        continue;
+                    }
 
-                    if ($adviser->wasRecentlyCreated) {
-                        $created++;
+                    $email = null;
+                    for ($i = 0; $i < 20; $i++) {
+                        $local = preg_replace('/[^a-z0-9]/', '', $firstName . '.' . $lastName);
+                        $local = substr($local ?: 'adviser', 0, 30);
+                        $candidateEmail = Str::lower(substr(
+                            "{$local}.{$created}.{$attempts}." . random_int(100, 99999) . '@bps-lms.edu.ph',
+                            0,
+                            100
+                        ));
+
+                        if (! isset($usedEmails[$candidateEmail])) {
+                            $email = $candidateEmail;
+                            break;
+                        }
+                    }
+
+                    if ($email === null) {
+                        continue;
+                    }
+
+                    try {
+                        $adviser = Adviser::firstOrCreate(
+                            [
+                                'department_id' => $departmentId,
+                                'first_name'    => $firstName,
+                                'middle_name'   => $middleName,
+                                'last_name'     => $lastName,
+                            ],
+                            [
+                                'contact_number' => $contactNumber,
+                                'email'          => $email,
+                            ]
+                        );
+
+                        $usedContacts[$contactNumber] = true;
+                        $usedEmails[$email] = true;
+
+                        if ($adviser->wasRecentlyCreated) {
+                            $created++;
+                        }
+                    } catch (UniqueConstraintViolationException) {
+                        $usedContacts[$contactNumber] = true;
+                        unset($usedEmails[$email]);
                     }
                 }
             });

@@ -10,9 +10,7 @@ return new class extends Migration
     {
         Schema::create('kiosk_settings', function (Blueprint $table) {
             $table->id();
-            $table->string('terminal_name', 100)->default('Main Library Kiosk');
-            $table->string('access_code_hash');
-            $table->foreignId('updated_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->string('access_code', 255)->unique();
             $table->boolean('is_active')->default(true);
             $table->timestamps();
         });

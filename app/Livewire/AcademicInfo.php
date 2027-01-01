@@ -52,8 +52,8 @@ class AcademicInfo extends Component
     public string $first_name = '';
     public ?string $middle_name = null;
     public string $last_name = '';
-    public ?string $contact_number = null;
-    public ?string $email = null;
+    public string $contact_number = '';
+    public string $email = '';
 
     protected function validationAttributes(): array
     {
@@ -239,12 +239,12 @@ class AcademicInfo extends Component
                 })(),
                 'advisers' => (function () use ($id) {
                     $adv = Adviser::findOrFail($id);
-                    $this->parent_id = $adv->department_id;
+                    $this->parent_id = (int) $adv->department_id;
                     $this->first_name = $this->toLowerTrim($adv->first_name);
                     $this->middle_name = blank($adv->middle_name) ? null : $this->toLowerTrim($adv->middle_name);
                     $this->last_name = $this->toLowerTrim($adv->last_name);
-                    $this->contact_number = blank($adv->contact_number) ? null : $this->toLowerTrim($adv->contact_number);
-                    $this->email = blank($adv->email) ? null : $this->toLowerTrim($adv->email);
+                    $this->contact_number = preg_replace('/\D+/', '', trim((string) $adv->contact_number)) ?? '';
+                    $this->email = $this->toLowerTrim($adv->email);
                 })(),
             };
 
@@ -288,15 +288,31 @@ class AcademicInfo extends Component
                     'string',
                     'max:100',
                     Rule::unique('advisers', 'first_name')
-                        ->where('department_id', $this->parent_id)
-                        ->where('middle_name', $this->middle_name)
-                        ->where('last_name', $this->last_name)
+                        ->where(function ($query) {
+                            $query->where('department_id', $this->parent_id)
+                                ->where('last_name', $this->last_name);
+
+                            if (blank($this->middle_name)) {
+                                $query->whereNull('middle_name');
+                            } else {
+                                $query->where('middle_name', $this->middle_name);
+                            }
+                        })
                         ->ignore($this->editingId),
                 ],
                 'middle_name'    => ['nullable', 'string', 'max:100'],
                 'last_name'      => ['required', 'string', 'max:100'],
-                'contact_number' => ['nullable', 'digits_between:10,15'],
-                'email'          => ['nullable', 'email', 'max:100', Rule::unique('advisers', 'email')->ignore($this->editingId)],
+                'contact_number' => [
+                    'required',
+                    'digits_between:10,15',
+                    Rule::unique('advisers', 'contact_number')->ignore($this->editingId),
+                ],
+                'email' => [
+                    'required',
+                    'email',
+                    'max:100',
+                    Rule::unique('advisers', 'email')->ignore($this->editingId),
+                ],
             ],
             default => [],
         };
@@ -315,8 +331,8 @@ class AcademicInfo extends Component
         $this->first_name = $this->first_name !== '' ? $this->toLowerTrim($this->first_name) : '';
         $this->middle_name = blank($this->middle_name) ? null : $this->toLowerTrim($this->middle_name);
         $this->last_name = $this->last_name !== '' ? $this->toLowerTrim($this->last_name) : '';
-        $this->contact_number = blank($this->contact_number) ? null : $this->toLowerTrim($this->contact_number);
-        $this->email = blank($this->email) ? null : $this->toLowerTrim($this->email);
+        $this->contact_number = preg_replace('/\D+/', '', trim($this->contact_number)) ?? '';
+        $this->email = $this->toLowerTrim($this->email);
 
         $validated = $this->validate($this->rulesForCurrentModal(), [], $this->validationAttributes());
 
@@ -346,8 +362,8 @@ class AcademicInfo extends Component
                         'first_name'     => $this->toLowerTrim($validated['first_name']),
                         'middle_name'    => blank($validated['middle_name'] ?? null) ? null : $this->toLowerTrim($validated['middle_name']),
                         'last_name'      => $this->toLowerTrim($validated['last_name']),
-                        'contact_number' => blank($validated['contact_number'] ?? null) ? null : $this->toLowerTrim($validated['contact_number']),
-                        'email'          => blank($validated['email'] ?? null) ? null : $this->toLowerTrim($validated['email']),
+                        'contact_number' => preg_replace('/\D+/', '', trim((string) $validated['contact_number'])) ?? '',
+                        'email'          => $this->toLowerTrim($validated['email']),
                     ]),
                 };
             });
@@ -365,6 +381,26 @@ class AcademicInfo extends Component
 
             $this->dispatch('toast', message: $message, type: 'success');
         } catch (UniqueConstraintViolationException $e) {
+            $errorText = Str::lower($e->getMessage());
+
+            if ($this->modalType === 'advisers') {
+                if (str_contains($errorText, 'contact_number')) {
+                    throw ValidationException::withMessages([
+                        'contact_number' => 'This contact number is already assigned to another adviser.',
+                    ]);
+                }
+
+                if (str_contains($errorText, 'email')) {
+                    throw ValidationException::withMessages([
+                        'email' => 'This email address is already assigned to another adviser.',
+                    ]);
+                }
+
+                throw ValidationException::withMessages([
+                    'first_name' => 'An adviser with this full name already exists in the selected department.',
+                ]);
+            }
+
             throw ValidationException::withMessages([
                 'name' => 'A duplicate record already exists.',
             ]);
@@ -489,6 +525,7 @@ class AcademicInfo extends Component
                 $sub->where('first_name', $likeOperator, "%{$term}%")
                     ->orWhere('middle_name', $likeOperator, "%{$term}%")
                     ->orWhere('last_name', $likeOperator, "%{$term}%")
+                    ->orWhere('contact_number', $likeOperator, "%{$term}%")
                     ->orWhere('email', $likeOperator, "%{$term}%")
                     ->orWhereHas('department', fn ($d) => $d->where('name', $likeOperator, "%{$term}%"));
             }))

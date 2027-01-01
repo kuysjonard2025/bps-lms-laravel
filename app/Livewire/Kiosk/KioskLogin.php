@@ -1,4 +1,4 @@
-<?php
+<?php // app/Livewire/Kiosk/KioskLogin.php
 
 namespace App\Livewire\Kiosk;
 
@@ -21,7 +21,7 @@ class KioskLogin extends Component
 {
     public string $login = '';
     public string $password = '';
-    public string $pin = '';
+    public string $access_code = '';
 
     private function hasKioskSession(): bool
     {
@@ -45,9 +45,9 @@ class KioskLogin extends Component
         return $clean;
     }
 
-    private function sanitizePin(?string $value): string
+    private function sanitizeAccessCode(?string $value): string
     {
-        $clean = trim(strip_tags((string) $value));
+        $clean = preg_replace('/[^A-Za-z0-9]/', '', trim(strip_tags((string) $value))) ?? '';
 
         if (mb_strlen($clean) > 50) {
             $clean = mb_substr($clean, 0, 50);
@@ -77,21 +77,23 @@ class KioskLogin extends Component
     public function authenticate(): void
     {
         $this->login = $this->normalizeLogin($this->login);
-        $this->pin = $this->sanitizePin($this->pin);
+        $this->access_code = $this->sanitizeAccessCode($this->access_code);
 
         $validated = $this->validate([
-            'login'    => ['required', 'string', 'max:100'],
-            'password' => ['required', 'string'],
-            'pin'      => ['required', 'string', 'max:50'],
-        ], [], [
-            'login'    => 'Username or Email',
-            'password' => 'Account Password',
-            'pin'      => 'Kiosk Access PIN',
+            'login'       => ['required', 'string', 'max:100'],
+            'password'    => ['required', 'string'],
+            'access_code' => ['required', 'string', 'alpha_num', 'max:50'],
+        ], [
+            'access_code.alpha_num' => 'Access Code may only contain letters and numbers.',
+        ], [
+            'login'       => 'Username or Email',
+            'password'    => 'Account Password',
+            'access_code' => 'Kiosk Access Code',
         ]);
 
         try {
             $loginValue = $this->normalizeLogin($validated['login']);
-            $pinValue = $this->sanitizePin($validated['pin']);
+            $accessCodeValue = $this->sanitizeAccessCode($validated['access_code']);
             $op = $this->likeOperator();
             $likeTerm = '%' . addcslashes($loginValue, '%_\\') . '%';
             $ipAddress = request()->ip() ?: 'unknown';
@@ -101,7 +103,8 @@ class KioskLogin extends Component
                 event(new Lockout(request()));
                 $seconds = RateLimiter::availableIn($throttleKey);
                 $this->addError('login', "Too many failed attempts. Please wait {$seconds} seconds.");
-                $this->reset('password', 'pin');
+                $this->reset('password', 'access_code');
+
                 return;
             }
 
@@ -114,6 +117,7 @@ class KioskLogin extends Component
 
             if (! $user || ! Hash::check((string) $validated['password'], (string) $user->password)) {
                 $this->failAttempt($throttleKey, 'login', 'Invalid Staff Credentials.');
+
                 return;
             }
 
@@ -124,6 +128,7 @@ class KioskLogin extends Component
 
             if (! $hasRole) {
                 $this->failAttempt($throttleKey, 'login', 'Only Librarian Or Assistant Staff Can Unlock The Kiosk.');
+
                 return;
             }
 
@@ -132,8 +137,9 @@ class KioskLogin extends Component
                 ->orderBy('id')
                 ->first();
 
-            if (! $kioskSetting || ! Hash::check($pinValue, (string) $kioskSetting->access_code_hash)) {
-                $this->failAttempt($throttleKey, 'pin', 'Invalid Kiosk Access PIN.');
+            if (! $kioskSetting || ! Hash::check($accessCodeValue, (string) $kioskSetting->access_code)) {
+                $this->failAttempt($throttleKey, 'access_code', 'Invalid Kiosk Access Code.');
+
                 return;
             }
 
@@ -167,7 +173,7 @@ class KioskLogin extends Component
             Log::error('Kiosk terminal authentication error: ' . $e->getMessage(), [
                 'exception' => $e,
             ]);
-            $this->reset('password', 'pin');
+            $this->reset('password', 'access_code');
             $this->dispatch('toast', type: 'error', message: 'Unable to unlock the kiosk terminal right now.');
         }
     }
@@ -176,7 +182,7 @@ class KioskLogin extends Component
     {
         RateLimiter::hit($key, 60);
         $this->addError($field, $message);
-        $this->reset('password', 'pin');
+        $this->reset('password', 'access_code');
     }
 
     public function render()

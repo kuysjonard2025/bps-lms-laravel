@@ -5,11 +5,13 @@ namespace App\Livewire;
 use App\Livewire\Helpers\SanitizesInputs;
 use App\Models\KioskSetting;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -19,16 +21,16 @@ class KioskSettingsManager extends Component
 {
     use SanitizesInputs;
 
-    private const FIXED_TERMINAL_NAME = 'kiosk patron logs access pin';
+    private const FIXED_TERMINAL_NAME = 'kiosk patron logs access code';
 
     public string $terminal_name = self::FIXED_TERMINAL_NAME;
-    public string $pin = '';
-    public string $pin_confirmation = '';
+    public string $access_code = '';
+    public string $access_code_confirmation = '';
     public bool $is_active = true;
 
-    private function sanitizePinInput(?string $value): string
+    private function sanitizeAccessCodeInput(?string $value): string
     {
-        $clean = trim(strip_tags((string) $value));
+        $clean = preg_replace('/[^A-Za-z0-9]/', '', trim(strip_tags((string) $value))) ?? '';
 
         if (mb_strlen($clean) > 50) {
             $clean = mb_substr($clean, 0, 50);
@@ -88,32 +90,54 @@ class KioskSettingsManager extends Component
     {
         $this->ensureMainUserAccess();
         $this->terminal_name = self::FIXED_TERMINAL_NAME;
-        $this->pin = $this->sanitizePinInput($this->pin);
-        $this->pin_confirmation = $this->sanitizePinInput($this->pin_confirmation);
+        $this->access_code = $this->sanitizeAccessCodeInput($this->access_code);
+        $this->access_code_confirmation = $this->sanitizeAccessCodeInput($this->access_code_confirmation);
 
         $rules = [
-            'pin'              => ['required', 'string', 'min:4', 'max:50', 'same:pin_confirmation'],
-            'pin_confirmation' => ['required', 'string', 'min:4', 'max:50'],
-            'is_active'        => ['required', 'boolean'],
+            'access_code'              => ['required', 'string', 'alpha_num', 'min:4', 'max:50', 'same:access_code_confirmation'],
+            'access_code_confirmation' => ['required', 'string', 'alpha_num', 'min:4', 'max:50'],
+            'is_active'                => ['required', 'boolean'],
         ];
 
-        $validated = $this->validate($rules, [], [
-            'pin'              => 'Kiosk Access PIN',
-            'pin_confirmation' => 'Confirm Kiosk Access PIN',
-            'is_active'        => 'Active Status',
+        $messages = [
+            'access_code.alpha_num'              => 'Access Code may only contain letters and numbers.',
+            'access_code_confirmation.alpha_num' => 'Confirm Access Code may only contain letters and numbers.',
+        ];
+
+        $validated = $this->validate($rules, $messages, [
+            'access_code'              => 'Kiosk Access Code',
+            'access_code_confirmation' => 'Confirm Kiosk Access Code',
+            'is_active'                => 'Active Status',
         ]);
 
         try {
-            $exactPin = $this->sanitizePinInput((string) $validated['pin']);
+            $exactCode = $this->sanitizeAccessCodeInput((string) $validated['access_code']);
 
-            DB::transaction(function () use ($validated, $exactPin): void {
+            DB::transaction(function () use ($validated, $exactCode): void {
                 $setting = KioskSetting::query()->lockForUpdate()->orderBy('id')->first();
 
+                if ($setting && Hash::check($exactCode, (string) $setting->access_code)) {
+                    $setting->update([
+                        'is_active' => (bool) $validated['is_active'],
+                    ]);
+
+                    return;
+                }
+
+                $hashedCode = Hash::make($exactCode);
+
+                if (KioskSetting::query()
+                    ->when($setting, fn ($q) => $q->where('id', '!=', $setting->id))
+                    ->where('access_code', $hashedCode)
+                    ->exists()) {
+                    throw ValidationException::withMessages([
+                        'access_code' => 'This Kiosk Access Code conflicts with an existing record. Please choose another code.',
+                    ]);
+                }
+
                 $payload = [
-                    'terminal_name'    => Str::lower(self::FIXED_TERMINAL_NAME),
-                    'access_code_hash' => Hash::make($exactPin),
-                    'updated_by'       => Auth::id(),
-                    'is_active'        => (bool) $validated['is_active'],
+                    'access_code' => $hashedCode,
+                    'is_active'   => (bool) $validated['is_active'],
                 ];
 
                 if ($setting) {
@@ -124,12 +148,18 @@ class KioskSettingsManager extends Component
             });
 
             $this->terminal_name = self::FIXED_TERMINAL_NAME;
-            $this->reset(['pin', 'pin_confirmation']);
+            $this->reset(['access_code', 'access_code_confirmation']);
             $this->resetValidation();
-            $this->dispatch('toast', message: 'Kiosk Access PIN Updated Successfully.', type: 'success');
+            $this->dispatch('toast', message: 'Kiosk Access Code Updated Successfully.', type: 'success');
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (UniqueConstraintViolationException $e) {
+            Log::warning('Duplicate access_code constraint in kiosk_settings: ' . $e->getMessage());
+            $this->addError('access_code', 'Unable to save this Access Code due to a uniqueness conflict. Please try another code.');
+            $this->dispatch('toast', message: 'Access Code already in use. Please enter a different code.', type: 'error');
         } catch (Throwable $e) {
             Log::error('Error saving kiosk settings: ' . $e->getMessage());
-            $this->dispatch('toast', message: 'Failed To Update Kiosk Access PIN.', type: 'error');
+            $this->dispatch('toast', message: 'Failed To Update Kiosk Access Code.', type: 'error');
         }
     }
 
@@ -140,10 +170,7 @@ class KioskSettingsManager extends Component
         $setting = null;
 
         try {
-            $setting = KioskSetting::query()
-                ->with('updatedBy')
-                ->orderBy('id')
-                ->first();
+            $setting = KioskSetting::query()->orderBy('id')->first();
         } catch (Throwable $e) {
             Log::error('Error rendering kiosk settings: ' . $e->getMessage());
         }

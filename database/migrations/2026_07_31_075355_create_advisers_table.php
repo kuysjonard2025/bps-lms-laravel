@@ -14,8 +14,8 @@ return new class extends Migration
             $table->string('first_name', 100)->index();
             $table->string('middle_name', 100)->nullable();
             $table->string('last_name', 100)->index();
-            $table->string('contact_number', 20)->nullable();
-            $table->string('email', 100)->nullable()->unique();
+            $table->string('contact_number', 20)->unique();
+            $table->string('email', 100)->unique();
             $table->timestamps();
 
             $table->unique(['department_id', 'first_name', 'middle_name', 'last_name'], 'advisers_dept_fullname_unique');
