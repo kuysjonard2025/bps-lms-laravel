@@ -14,7 +14,7 @@ RUN npm run build
 # --- Stage 2: Application Runtime ---
 FROM php:8.3-fpm-alpine
 
-ARG INSTALL_DEV=0
+ARG INSTALL_DEV=1
 
 RUN apk add --no-cache \
     nginx \
