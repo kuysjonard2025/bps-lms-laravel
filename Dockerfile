@@ -18,7 +18,9 @@ ARG INSTALL_DEV=0
 
 ENV BUILD_DEPS="libpng-dev libjpeg62-turbo-dev libfreetype6-dev libxml2-dev libonig-dev libzip-dev libpq-dev"
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
         nginx \
         supervisor \
         curl \
@@ -30,13 +32,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libpq5 \
         default-mysql-client \
         postgresql-client \
-        $BUILD_DEPS \
-    && docker-php-ext-configure gd --with-freetype --with-jpeg \
-    && docker-php-ext-install -j"$(nproc)" pdo pdo_mysql pdo_pgsql bcmath opcache zip gd \
-    && apt-mark manual nginx supervisor curl ca-certificates libpq5 default-mysql-client postgresql-client \
-    && apt-get purge -y --auto-remove $BUILD_DEPS \
-    && rm -rf /var/lib/apt/lists/* \
-    && which pg_dump mysqldump
+        $BUILD_DEPS; \
+    docker-php-ext-configure gd --with-freetype --with-jpeg; \
+    docker-php-ext-install -j"$(nproc)" pdo pdo_mysql pdo_pgsql bcmath opcache zip gd; \
+    apt-mark manual nginx supervisor curl ca-certificates libpq5 default-mysql-client postgresql-client; \
+    apt-get purge -y --auto-remove $BUILD_DEPS; \
+    rm -rf /var/lib/apt/lists/*; \
+    which pg_dump mysqldump; \
+    php -m | grep -iE 'zip|pdo_pgsql|pdo_mysql|gd'
 
 # Ensure PHP-FPM listens on 127.0.0.1:9000 and disables noisy access logs
 RUN sed -i 's|^listen = .*|listen = 127.0.0.1:9000|g' /usr/local/etc/php-fpm.d/www.conf \
@@ -51,7 +54,10 @@ WORKDIR /var/www/html
 COPY . .
 COPY --from=frontend /app/public/build ./public/build
 
-RUN if [ "$INSTALL_DEV" = "1" ]; then \
+RUN set -eux; \
+    php -v; \
+    php -m; \
+    if [ "$INSTALL_DEV" = "1" ]; then \
         composer install --optimize-autoloader --no-interaction --prefer-dist; \
     else \
         composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist; \
