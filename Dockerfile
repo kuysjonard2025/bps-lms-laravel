@@ -16,31 +16,25 @@ FROM php:8.3-fpm
 
 ARG INSTALL_DEV=0
 
+ENV BUILD_DEPS="libpng-dev libjpeg62-turbo-dev libfreetype6-dev libxml2-dev libonig-dev libzip-dev libpq-dev"
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
         nginx \
         supervisor \
         curl \
         ca-certificates \
-        libpng16-16 \
+        libpng16-16t64 \
         libjpeg62-turbo \
         libfreetype6 \
         libxml2 \
-        libonig5 \
         libpq5 \
         default-mysql-client \
         postgresql-client \
-    && apt-get install -y --no-install-recommends --virtual .build-deps \
-        libpng-dev \
-        libjpeg62-turbo-dev \
-        libfreetype6-dev \
-        libxml2-dev \
-        libonig-dev \
-        libzip-dev \
-        libpq-dev \
+        $BUILD_DEPS \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" pdo pdo_mysql pdo_pgsql bcmath opcache zip gd \
     && apt-mark manual nginx supervisor curl ca-certificates libpq5 default-mysql-client postgresql-client \
-    && apt-get purge -y --auto-remove .build-deps \
+    && apt-get purge -y --auto-remove $BUILD_DEPS \
     && rm -rf /var/lib/apt/lists/* \
     && which pg_dump mysqldump
 
