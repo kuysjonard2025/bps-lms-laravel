@@ -26,7 +26,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libfreetype6 \
         libxml2 \
         libonig5 \
-        libzip4 \
         libpq5 \
         default-mysql-client \
         postgresql-client \
