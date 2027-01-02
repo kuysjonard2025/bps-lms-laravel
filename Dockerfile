@@ -57,6 +57,7 @@ COPY --from=frontend /app/public/build ./public/build
 RUN set -eux; \
     php -v; \
     php -m; \
+    composer check-platform-reqs || true; \
     if [ "$INSTALL_DEV" = "1" ]; then \
         composer install --optimize-autoloader --no-interaction --prefer-dist; \
     else \
