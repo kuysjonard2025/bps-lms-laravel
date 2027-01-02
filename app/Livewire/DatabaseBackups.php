@@ -137,19 +137,26 @@ class DatabaseBackups extends Component
             $lower = Str::lower($output);
             $hasError = $exitCode !== 0
                 || str_contains($lower, 'backup failed because')
-                || str_contains($lower, 'mysqldump: not found')
                 || str_contains($lower, 'pg_dump: not found')
+                || str_contains($lower, 'mysqldump: not found')
                 || str_contains($lower, 'cannot find the path specified');
 
             if ($hasError) {
-                $defaultConn = config('database.default');
-                $dumpBinaryPath = config("database.connections.{$defaultConn}.dump.dump_binary_path");
+                $defaultConn = (string) config('database.default');
+                $dumpConfig = config("database.connections.{$defaultConn}.dump", []);
+                $diskName = config('backup.backup.destination.disks')[0] ?? 'local';
+                $diskRoot = config("filesystems.disks.{$diskName}.root");
 
                 Log::error('Spatie backup:run failed', [
                     'exit_code'        => $exitCode,
                     'output'           => $output,
                     'connection'       => $defaultConn,
-                    'dump_binary_path' => $dumpBinaryPath,
+                    'dump_binary_path' => $dumpConfig['dump_binary_path'] ?? null,
+                    'db_host'          => config("database.connections.{$defaultConn}.host"),
+                    'db_port'          => config("database.connections.{$defaultConn}.port"),
+                    'db_database'      => config("database.connections.{$defaultConn}.database"),
+                    'backup_disk'      => $diskName,
+                    'backup_disk_root' => $diskRoot,
                     'user_id'          => Auth::id(),
                 ]);
 
@@ -173,9 +180,14 @@ class DatabaseBackups extends Component
                 $this->dispatch('toast', message: $message, type: 'success');
             }
         } catch (Throwable $e) {
+            $defaultConn = (string) config('database.default');
+            $dumpConfig = config("database.connections.{$defaultConn}.dump", []);
+
             Log::error('Exception during createBackup: ' . $e->getMessage(), [
-                'exception' => $e,
-                'user_id'   => Auth::id(),
+                'exception'        => $e,
+                'connection'       => $defaultConn,
+                'dump_binary_path' => $dumpConfig['dump_binary_path'] ?? null,
+                'user_id'          => Auth::id(),
             ]);
 
             $message = 'Backup failed due to a server error. Check server logs.';
