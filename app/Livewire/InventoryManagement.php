@@ -1,4 +1,5 @@
-<?
+<?php
+
 namespace App\Livewire;
 
 use App\Livewire\Helpers\SanitizesInputs;
@@ -7,13 +8,14 @@ use App\Models\Acquisition;
 use App\Models\AssetType;
 use App\Models\Catalog;
 use Barryvdh\DomPDF\Facade\Pdf;
-use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator as ConcreteLengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -181,7 +183,7 @@ class InventoryManagement extends Component
         $cleanSearch = $this->normalizeLower($this->search);
         $term = '%' . addcslashes($cleanSearch, '%_\\') . '%';
 
-        return Catalog::query()
+        $query = Catalog::query()
             ->with(['author', 'assetType'])
             ->select('catalogs.*')
             ->selectSub(
@@ -240,8 +242,17 @@ class InventoryManagement extends Component
                     ->whereColumn('acq_sum.catalog_id', 'catalogs.id')
                     ->selectRaw('coalesce(sum(acq_sum.quantity_received), 0)'),
                 'total_received_quantity'
-            )
-            ->when($this->assetTypeFilter !== 'all', fn (Builder $q) => $q->where('catalogs.asset_type_id', $this->assetTypeFilter))
+            );
+
+        if ($this->assetTypeFilter !== 'all') {
+            if (ctype_digit($this->assetTypeFilter)) {
+                $query->where('catalogs.asset_type_id', (int) $this->assetTypeFilter);
+            } else {
+                $query->where('catalogs.asset_type_id', $this->assetTypeFilter);
+            }
+        }
+
+        return $query
             ->when($cleanSearch !== '', function (Builder $q) use ($likeOperator, $term): void {
                 $q->where(function (Builder $sub) use ($likeOperator, $term): void {
                     $sub->where('catalogs.title', $likeOperator, $term)
@@ -364,17 +375,21 @@ class InventoryManagement extends Component
                 'Expires'             => '0',
             ]);
         } catch (Throwable $e) {
-            Log::error('Error exporting inventory CSV: ' . $e->getMessage());
+            Log::error('Error exporting inventory CSV: ' . $e->getMessage(), [
+                'exception' => get_class($e),
+                'file'      => $e->getFile(),
+                'line'      => $e->getLine(),
+            ]);
             $this->dispatch('toast', message: 'UNABLE TO EXPORT INVENTORY CSV REPORT.', type: 'error');
 
             return null;
         }
     }
 
-    public function exportPdf(): ?StreamedResponse
+    public function exportPdf(): void
     {
         if (! $this->ensureAuthorized()) {
-            return null;
+            return;
         }
 
         $this->validateFilters();
@@ -395,7 +410,7 @@ class InventoryManagement extends Component
             $generatedAt = now()->format('Y-m-d H:i');
             $generatedBy = (string) (Auth::user()?->name ?? 'System User');
 
-            $pdf = Pdf::loadView('pdf.inventory-summary', [
+            $pdf = Pdf::loadView('pdf.inventory-report', [
                 'catalogs'        => $catalogs,
                 'stats'           => $stats,
                 'search'          => $searchFilterText,
@@ -404,18 +419,30 @@ class InventoryManagement extends Component
                 'generatedBy'     => $generatedBy,
             ])->setPaper('a4', 'landscape');
 
-            $filename = 'inventory-summary-' . now()->format('Y-m-d_H-i-s') . '.pdf';
+            $token = (string) Str::uuid();
+            $filename = 'inventory-report-' . now()->format('Y-m-d_H-i-s') . '.pdf';
 
-            return response()->streamDownload(function () use ($pdf): void {
-                echo $pdf->output();
-            }, $filename, [
-                'Content-Type' => 'application/pdf',
-            ]);
+            Cache::put('pdf_export_' . $token, [
+                'user_id'  => Auth::id(),
+                'filename' => $filename,
+                'content'  => base64_encode($pdf->output()),
+            ], now()->addMinutes(5));
+
+            $downloadUrl = URL::temporarySignedRoute(
+                'reports.inventory-pdf.download',
+                now()->addMinutes(5),
+                ['token' => $token]
+            );
+
+            $this->dispatch('download-pdf', url: $downloadUrl);
+            $this->dispatch('toast', message: 'INVENTORY PDF REPORT READY FOR DOWNLOAD.', type: 'success');
         } catch (Throwable $e) {
-            Log::error('Error exporting inventory PDF: ' . $e->getMessage());
+            Log::error('Error exporting inventory PDF: ' . $e->getMessage(), [
+                'exception' => get_class($e),
+                'file'      => $e->getFile(),
+                'line'      => $e->getLine(),
+            ]);
             $this->dispatch('toast', message: 'UNABLE TO EXPORT INVENTORY PDF REPORT.', type: 'error');
-
-            return null;
         }
     }
 
