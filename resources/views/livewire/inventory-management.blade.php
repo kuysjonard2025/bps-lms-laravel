@@ -2,11 +2,7 @@
     use Illuminate\Support\Str;
 @endphp
 
-<div
-    class="space-y-5 text-content-body"
-    x-data
-    @download-pdf.window="window.location.href = $event.detail.url"
->
+<div class="space-y-5 text-content-body">
     {{-- Header Layout --}}
     <section aria-label="Inventory management header" class="bg-surface-card px-6 py-5 rounded-2xl border border-surface-border shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

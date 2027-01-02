@@ -15,8 +15,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -137,7 +135,7 @@ class InventoryManagement extends Component
             }
         } catch (Throwable $e) {
             Log::error('Error selecting asset type filter: ' . $e->getMessage());
-            $this->dispatch('toast', message: 'UNABLE TO APPLY ASSET TYPE FILTER.', type: 'error');
+            $this->dispatch('toast', message: 'Unable to apply asset type filter.', type: 'error');
         }
     }
 
@@ -383,26 +381,21 @@ class InventoryManagement extends Component
                 'file'      => $e->getFile(),
                 'line'      => $e->getLine(),
             ]);
-            $this->dispatch('toast', message: 'UNABLE TO EXPORT INVENTORY CSV REPORT.', type: 'error');
+            $this->dispatch('toast', message: 'Unable to export CSV report right now.', type: 'error');
 
             return null;
         }
     }
 
-    public function exportPdf(): void
+    public function exportPdf(): ?StreamedResponse
     {
         if (! $this->ensureAuthorized()) {
-            return;
+            return null;
         }
 
         $this->validateFilters();
 
         try {
-            @set_time_limit(120);
-            if (function_exists('ini_set')) {
-                @ini_set('memory_limit', '512M');
-            }
-
             $cleanSearch = $this->normalizeLower($this->search);
             $catalogs = $this->getInventoryQuery()->get();
             $stats = $this->getSystemStats();
@@ -415,9 +408,6 @@ class InventoryManagement extends Component
                 ? 'All'
                 : (string) (AssetType::query()->find($this->assetTypeFilter)?->name ?? 'Unknown');
 
-            $generatedAt = now()->format('Y-m-d H:i');
-            $generatedBy = (string) (Auth::user()?->name ?? 'System User');
-
             $viewName = view()->exists('pdf.inventory-report')
                 ? 'pdf.inventory-report'
                 : 'pdf.inventory-summary';
@@ -427,33 +417,23 @@ class InventoryManagement extends Component
                 'stats'           => $stats,
                 'search'          => $searchFilterText,
                 'assetTypeFilter' => $assetTypeText,
-                'generatedAt'     => $generatedAt,
-                'generatedBy'     => $generatedBy,
+                'generatedAt'     => now()->format('F j, Y g:i A'),
+                'generatedBy'     => (string) (Auth::user()?->name ?? 'System User'),
             ])->setPaper('a4', 'landscape');
 
-            $filename = 'inventory-report-' . now()->format('Y-m-d_H-i-s') . '.pdf';
-            $relativePath = 'exports/pdf/' . (string) Auth::id() . '/' . Str::uuid() . '.pdf';
-
-            Storage::disk('local')->put($relativePath, $pdf->output());
-
-            $downloadUrl = URL::temporarySignedRoute(
-                'reports.inventory-pdf.download',
-                now()->addMinutes(5),
-                [
-                    'path' => base64_encode($relativePath),
-                    'name' => $filename,
-                ]
+            return response()->streamDownload(
+                static fn () => print($pdf->output()),
+                'inventory-report-' . now()->format('Y-m-d_His') . '.pdf'
             );
-
-            $this->dispatch('download-pdf', url: $downloadUrl);
-            $this->dispatch('toast', message: 'INVENTORY PDF REPORT READY FOR DOWNLOAD.', type: 'success');
         } catch (Throwable $e) {
             Log::error('Error exporting inventory PDF: ' . $e->getMessage(), [
                 'exception' => get_class($e),
                 'file'      => $e->getFile(),
                 'line'      => $e->getLine(),
             ]);
-            $this->dispatch('toast', message: 'UNABLE TO EXPORT INVENTORY PDF REPORT.', type: 'error');
+            $this->dispatch('toast', message: 'Unable to export PDF report right now.', type: 'error');
+
+            return null;
         }
     }
 
@@ -481,7 +461,7 @@ class InventoryManagement extends Component
             $stats = $this->getSystemStats();
         } catch (Throwable $e) {
             Log::error('Error loading inventory management data: ' . $e->getMessage());
-            $this->dispatch('toast', message: 'UNABLE TO LOAD INVENTORY SUMMARY DATA.', type: 'error');
+            $this->dispatch('toast', message: 'Unable to load inventory summary data.', type: 'error');
         }
 
         return view('livewire.inventory-management', [
