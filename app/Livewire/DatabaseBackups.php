@@ -27,14 +27,16 @@ class DatabaseBackups extends Component
 
     public int $perPage = 10;
 
-    private function authorizeBackupAccess(): bool
+    private function authorizeBackupAccess(bool $notify = true): bool
     {
         $user = Auth::user();
 
         if (! Auth::check() || ! $user) {
-            $message = 'Authentication required. Please sign in to manage database backups.';
-            session()->flash('error', $message);
-            $this->dispatch('toast', message: $message, type: 'error');
+            if ($notify) {
+                $message = 'Authentication required. Please sign in to manage database backups.';
+                session()->flash('error', $message);
+                $this->dispatch('toast', message: $message, type: 'error');
+            }
 
             return false;
         }
@@ -53,9 +55,11 @@ class DatabaseBackups extends Component
                 'user_id' => Auth::id(),
             ]);
 
-            $message = 'You do not have permission to manage database backups.';
-            session()->flash('error', $message);
-            $this->dispatch('toast', message: $message, type: 'error');
+            if ($notify) {
+                $message = 'You do not have permission to manage database backups.';
+                session()->flash('error', $message);
+                $this->dispatch('toast', message: $message, type: 'error');
+            }
 
             return false;
         }
@@ -83,20 +87,15 @@ class DatabaseBackups extends Component
      */
     private function validateFileName(string $fileName): void
     {
-        $rules = [
-            'fileName' => ['required', 'string', 'max:255'],
-        ];
-
-        $messages = [
-            'fileName.required' => 'Backup file name is required.',
-            'fileName.max'      => 'Backup file name is too long.',
-        ];
-
-        $attributes = [
-            'fileName' => 'Backup File',
-        ];
-
-        Validator::make(['fileName' => $fileName], $rules, $messages, $attributes)->validate();
+        Validator::make(
+            ['fileName' => $fileName],
+            ['fileName' => ['required', 'string', 'max:255']],
+            [
+                'fileName.required' => 'Backup file name is required.',
+                'fileName.max'      => 'Backup file name is too long.',
+            ],
+            ['fileName' => 'Backup File']
+        )->validate();
     }
 
     private function isSafeBackupPath(string $fileName): bool
@@ -110,28 +109,13 @@ class DatabaseBackups extends Component
             return false;
         }
 
-        $segments = explode('/', $normalized);
-        foreach ($segments as $segment) {
+        foreach (explode('/', $normalized) as $segment) {
             if ($segment === '' || $segment === '.' || $segment === '..') {
                 return false;
             }
         }
 
         return true;
-    }
-
-    private function ensurePgDumpEnvironment(): void
-    {
-        if (config('database.default') !== 'pgsql') {
-            return;
-        }
-
-        if (! getenv('PG_RESTRICT_KEY')) {
-            $key = bin2hex(random_bytes(16));
-            putenv("PG_RESTRICT_KEY={$key}");
-            $_ENV['PG_RESTRICT_KEY'] = $key;
-            $_SERVER['PG_RESTRICT_KEY'] = $key;
-        }
     }
 
     public function createBackup(): void
@@ -143,24 +127,28 @@ class DatabaseBackups extends Component
         $this->isCreatingBackup = true;
 
         try {
-            $this->ensurePgDumpEnvironment();
+            if (function_exists('set_time_limit')) {
+                @set_time_limit(300);
+            }
 
             $exitCode = Artisan::call('backup:run', ['--only-db' => true]);
             $output = trim(Artisan::output());
 
             $lower = Str::lower($output);
             $hasError = $exitCode !== 0
-                || str_contains($lower, 'backup failed')
-                || str_contains($lower, 'exception')
-                || str_contains($lower, 'error:')
+                || str_contains($lower, 'backup failed because')
+                || str_contains($lower, 'mysqldump: not found')
+                || str_contains($lower, 'pg_dump: not found')
                 || str_contains($lower, 'cannot find the path specified');
 
             if ($hasError) {
-                $dumpBinaryPath = config('database.connections.pgsql.dump.dump_binary_path');
+                $defaultConn = config('database.default');
+                $dumpBinaryPath = config("database.connections.{$defaultConn}.dump.dump_binary_path");
 
                 Log::error('Spatie backup:run failed', [
                     'exit_code'        => $exitCode,
                     'output'           => $output,
+                    'connection'       => $defaultConn,
                     'dump_binary_path' => $dumpBinaryPath,
                     'user_id'          => Auth::id(),
                 ]);
@@ -280,9 +268,7 @@ class DatabaseBackups extends Component
                 return;
             }
 
-            $deleted = $disk->delete($fileName);
-
-            if (! $deleted) {
+            if (! $disk->delete($fileName)) {
                 $message = 'Unable to delete backup archive from storage.';
                 session()->flash('error', $message);
                 $this->dispatch('toast', message: $message, type: 'error');
@@ -332,7 +318,7 @@ class DatabaseBackups extends Component
         ];
 
         try {
-            if (! $this->authorizeBackupAccess()) {
+            if (! $this->authorizeBackupAccess(notify: false)) {
                 return view('livewire.database-backups', [
                     'backups'         => $paginatedBackups->items(),
                     'backupPaginator' => $paginatedBackups,
