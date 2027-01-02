@@ -121,7 +121,7 @@ Route::middleware('auth')->group(function () {
             // System Monitoring
             Route::get('/active-sessions', ActiveSessions::class)->name('active-sessions');
             Route::get('/authentication-logs', AuthenticationLogs::class)->name('authentication-logs');
-            Route::get('/user-activity-logs', UserActivityLogs::class)->name('user-activity-logs');
+            Route::get('/user-logs', UserActivityLogs::class)->name('user-logs');
 
             // System Backups
             Route::get('/database-backups', DatabaseBackups::class)->name('database-backups');

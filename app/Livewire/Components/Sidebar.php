@@ -113,8 +113,8 @@ class Sidebar extends Component
                     'librarian_only' => true,
                 ],
                 [
-                    'name' => 'User Activity Logs',
-                    'route' => 'user-activity-logs',
+                    'name' => 'User Logs',
+                    'route' => 'user-logs',
                     'icon' => 'queue-list',
                     'librarian_only' => true,
                 ],
