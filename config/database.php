@@ -3,6 +3,21 @@
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
+$resolveDumpBinaryPath = static function (?string $configuredPath): ?string {
+    $path = trim((string) $configuredPath);
+
+    if ($path === '') {
+        return PHP_OS_FAMILY === 'Windows' ? null : '/usr/bin';
+    }
+
+    $isWindowsPath = preg_match('/^[A-Za-z]:[\\\\\/]/', $path) === 1 || str_contains($path, '\\');
+    if (PHP_OS_FAMILY !== 'Windows' && $isWindowsPath) {
+        return '/usr/bin';
+    }
+
+    return $path;
+};
+
 return [
 
     /*
@@ -63,7 +78,7 @@ return [
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],
             'dump' => [
-                'dump_binary_path' => env('DB_DUMP_BINARY_PATH', ''),
+                'dump_binary_path' => $resolveDumpBinaryPath(env('DB_DUMP_BINARY_PATH')),
                 'use_single_transaction' => true,
                 'timeout' => 60 * 5,
             ],
@@ -88,7 +103,7 @@ return [
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],
             'dump' => [
-                'dump_binary_path' => env('DB_DUMP_BINARY_PATH', ''),
+                'dump_binary_path' => $resolveDumpBinaryPath(env('DB_DUMP_BINARY_PATH')),
                 'use_single_transaction' => true,
                 'timeout' => 60 * 5,
             ],
@@ -108,7 +123,9 @@ return [
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
             'dump' => [
-                'dump_binary_path' => env('DB_DUMP_BINARY_PATH', env('PGSQL_DUMP_PATH')),
+                'dump_binary_path' => $resolveDumpBinaryPath(
+                    env('DB_DUMP_BINARY_PATH') ?: env('PGSQL_DUMP_PATH')
+                ),
                 'use_single_transaction' => true,
                 'timeout' => 60 * 5,
             ],
