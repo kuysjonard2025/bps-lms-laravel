@@ -120,14 +120,14 @@ class Sidebar extends Component
                 ],
             ];
 
-            $sections['Backups and Recovery'] = [
-                [
-                    'name' => 'Backups & Recovery',
-                    'route' => 'database-backups',
-                    'icon' => 'server',
-                    'librarian_only' => true,
-                ],
-            ];
+            // $sections['Backups and Recovery'] = [
+            //     [
+            //         'name' => 'Backups & Recovery',
+            //         'route' => 'database-backups',
+            //         'icon' => 'server',
+            //         'librarian_only' => true,
+            //     ],
+            // ];
         }
 
         return view('livewire.components.sidebar', compact('sections'));

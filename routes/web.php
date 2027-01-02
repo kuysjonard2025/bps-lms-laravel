@@ -124,7 +124,7 @@ Route::middleware('auth')->group(function () {
             Route::get('/user-activity-logs', UserActivityLogs::class)->name('user-activity-logs');
 
             // System Backups
-            Route::get('/database-backups', DatabaseBackups::class)->name('database-backups');
+            // Route::get('/database-backups', DatabaseBackups::class)->name('database-backups');
         });
     });
 
