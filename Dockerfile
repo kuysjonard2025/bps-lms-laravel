@@ -21,6 +21,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         supervisor \
         curl \
         ca-certificates \
+        libpng16-16 \
+        libjpeg62-turbo \
+        libfreetype6 \
+        libxml2 \
+        libonig5 \
+        libzip4 \
+        libpq5 \
+        default-mysql-client \
+        postgresql-client \
+    && apt-get install -y --no-install-recommends --virtual .build-deps \
         libpng-dev \
         libjpeg62-turbo-dev \
         libfreetype6-dev \
@@ -28,12 +38,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libonig-dev \
         libzip-dev \
         libpq-dev \
-        default-mysql-client \
-        postgresql-client \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" pdo pdo_mysql pdo_pgsql bcmath opcache zip gd \
-    && apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-mark manual nginx supervisor curl ca-certificates libpq5 default-mysql-client postgresql-client \
+    && apt-get purge -y --auto-remove .build-deps \
+    && rm -rf /var/lib/apt/lists/* \
+    && which pg_dump mysqldump
 
 # Ensure PHP-FPM listens on 127.0.0.1:9000 and disables noisy access logs
 RUN sed -i 's|^listen = .*|listen = 127.0.0.1:9000|g' /usr/local/etc/php-fpm.d/www.conf \
@@ -59,6 +69,7 @@ RUN mkdir -p /var/www/html/storage/logs \
              /var/www/html/storage/framework/sessions \
              /var/www/html/storage/framework/views \
              /var/www/html/storage/app/private \
+             /var/www/html/storage/app/backups \
              /var/www/html/bootstrap/cache \
     && chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache \
     && chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache
