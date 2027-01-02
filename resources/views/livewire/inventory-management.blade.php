@@ -1,4 +1,3 @@
-{{-- resources/views/livewire/inventory-management.blade.php --}}
 @php
     use Illuminate\Support\Str;
 @endphp

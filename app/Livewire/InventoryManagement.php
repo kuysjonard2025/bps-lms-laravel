@@ -8,13 +8,14 @@ use App\Models\Acquisition;
 use App\Models\AssetType;
 use App\Models\Catalog;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator as ConcreteLengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
@@ -24,6 +25,8 @@ use Livewire\WithPagination;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
+#[Layout('components.layouts.app')]
+#[Title('Inventory Summary')]
 class InventoryManagement extends Component
 {
     use WithPagination, SanitizesInputs;
@@ -395,6 +398,11 @@ class InventoryManagement extends Component
         $this->validateFilters();
 
         try {
+            @set_time_limit(120);
+            if (function_exists('ini_set')) {
+                @ini_set('memory_limit', '512M');
+            }
+
             $cleanSearch = $this->normalizeLower($this->search);
             $catalogs = $this->getInventoryQuery()->get();
             $stats = $this->getSystemStats();
@@ -410,7 +418,11 @@ class InventoryManagement extends Component
             $generatedAt = now()->format('Y-m-d H:i');
             $generatedBy = (string) (Auth::user()?->name ?? 'System User');
 
-            $pdf = Pdf::loadView('pdf.inventory-report', [
+            $viewName = view()->exists('pdf.inventory-report')
+                ? 'pdf.inventory-report'
+                : 'pdf.inventory-summary';
+
+            $pdf = Pdf::loadView($viewName, [
                 'catalogs'        => $catalogs,
                 'stats'           => $stats,
                 'search'          => $searchFilterText,
@@ -419,19 +431,18 @@ class InventoryManagement extends Component
                 'generatedBy'     => $generatedBy,
             ])->setPaper('a4', 'landscape');
 
-            $token = (string) Str::uuid();
             $filename = 'inventory-report-' . now()->format('Y-m-d_H-i-s') . '.pdf';
+            $relativePath = 'exports/pdf/' . (string) Auth::id() . '/' . Str::uuid() . '.pdf';
 
-            Cache::put('pdf_export_' . $token, [
-                'user_id'  => Auth::id(),
-                'filename' => $filename,
-                'content'  => base64_encode($pdf->output()),
-            ], now()->addMinutes(5));
+            Storage::disk('local')->put($relativePath, $pdf->output());
 
             $downloadUrl = URL::temporarySignedRoute(
                 'reports.inventory-pdf.download',
                 now()->addMinutes(5),
-                ['token' => $token]
+                [
+                    'path' => base64_encode($relativePath),
+                    'name' => $filename,
+                ]
             );
 
             $this->dispatch('download-pdf', url: $downloadUrl);
@@ -446,9 +457,7 @@ class InventoryManagement extends Component
         }
     }
 
-    #[Layout('components.layouts.app')]
-    #[Title('Inventory Summary')]
-    public function render()
+    public function render(): View
     {
         $catalogs = new ConcreteLengthAwarePaginator(collect(), 0, $this->perPage, 1, [
             'pageName' => 'inventoryPage',
