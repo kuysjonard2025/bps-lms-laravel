@@ -35,11 +35,15 @@ RUN set -eux; \
         $BUILD_DEPS; \
     docker-php-ext-configure gd --with-freetype --with-jpeg; \
     docker-php-ext-install -j"$(nproc)" pdo pdo_mysql pdo_pgsql bcmath opcache zip gd; \
-    apt-mark manual nginx supervisor curl ca-certificates libpq5 default-mysql-client postgresql-client; \
+    ZIP_SO="$(php -r 'echo ini_get("extension_dir");')/zip.so"; \
+    ldd "$ZIP_SO" || true; \
+    ZIP_RUNTIME_PKGS="$(dpkg-query -S "$ZIP_SO" 2>/dev/null | cut -d: -f1 | tr '\n' ' ')"; \
+    LIBZIP_PKG="$(apt-cache depends libzip-dev 2>/dev/null | awk '/Depends: libzip[0-9]+/{print $2; exit}')"; \
+    apt-mark manual nginx supervisor curl ca-certificates libpq5 default-mysql-client postgresql-client ${LIBZIP_PKG:-} ${ZIP_RUNTIME_PKGS:-}; \
     apt-get purge -y --auto-remove $BUILD_DEPS; \
     rm -rf /var/lib/apt/lists/*; \
     which pg_dump mysqldump; \
-    php -m | grep -iE 'zip|pdo_pgsql|pdo_mysql|gd'
+    php -r 'if (!extension_loaded("zip")) { fwrite(STDERR, "ext-zip failed to load\n"); exit(1); }'
 
 # Ensure PHP-FPM listens on 127.0.0.1:9000 and disables noisy access logs
 RUN sed -i 's|^listen = .*|listen = 127.0.0.1:9000|g' /usr/local/etc/php-fpm.d/www.conf \
@@ -57,7 +61,6 @@ COPY --from=frontend /app/public/build ./public/build
 RUN set -eux; \
     php -v; \
     php -m; \
-    composer check-platform-reqs || true; \
     if [ "$INSTALL_DEV" = "1" ]; then \
         composer install --optimize-autoloader --no-interaction --prefer-dist; \
     else \
