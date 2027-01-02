@@ -1,4 +1,4 @@
-<?php
+<?php // routes/web.php
 
 use App\Http\Middleware\EnsureKioskAuthenticated;
 use App\Livewire\AcademicInfo;
@@ -117,9 +117,9 @@ Route::middleware('auth')->group(function () {
             Route::get('/registrations', Registrations::class)->name('registrations');
             Route::get('/circulation-policy', CirculationPolicy::class)->name('circulation-policy');
             Route::get('/kiosk-settings', KioskSettingsManager::class)->name('kiosk.settings');
-            Route::get('/active-sessions', ActiveSessions::class)->name('active-sessions');
 
-            // System Logs
+            // System Monitoring
+            Route::get('/active-sessions', ActiveSessions::class)->name('active-sessions');
             Route::get('/authentication-logs', AuthenticationLogs::class)->name('authentication-logs');
             Route::get('/user-activity-logs', UserActivityLogs::class)->name('user-activity-logs');
 

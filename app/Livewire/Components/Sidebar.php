@@ -1,4 +1,4 @@
-<?php
+<?php // app/Livewire/Components/Sidebar.php
 
 namespace App\Livewire\Components;
 
@@ -9,7 +9,7 @@ class Sidebar extends Component
     public function render()
     {
         $user = auth()->user();
-        $isLibrarian = $user && $user->hasRole('librarian');
+        $isLibrarian = $user && method_exists($user, 'hasRole') && $user->hasRole('librarian');
 
         $sections = [
             'Core' => [
@@ -17,11 +17,6 @@ class Sidebar extends Component
                     'name' => 'Dashboard',
                     'route' => 'dashboard',
                     'icon' => 'home',
-                ],
-                [
-                    'name' => 'Active Sessions',
-                    'route' => 'active-sessions',
-                    'icon' => 'computer-desktop',
                 ],
             ],
 
@@ -54,7 +49,7 @@ class Sidebar extends Component
             ],
         ];
 
-        // Append Maintenance and System Logs sections strictly for full Librarians
+        // Append Maintenance, System Monitoring, and Backups sections strictly for full Librarians
         if ($isLibrarian) {
             $sections['Maintenance'] = [
                 [
@@ -106,14 +101,22 @@ class Sidebar extends Component
 
             $sections['System Monitoring'] = [
                 [
+                    'name' => 'Active Sessions',
+                    'route' => 'active-sessions',
+                    'icon' => 'computer-desktop',
+                    'librarian_only' => true,
+                ],
+                [
                     'name' => 'Authentication Logs',
                     'route' => 'authentication-logs',
                     'icon' => 'chart-bar',
+                    'librarian_only' => true,
                 ],
                 [
                     'name' => 'User Activity Logs',
                     'route' => 'user-activity-logs',
                     'icon' => 'queue-list',
+                    'librarian_only' => true,
                 ],
             ];
 
@@ -122,6 +125,7 @@ class Sidebar extends Component
                     'name' => 'Backups & Recovery',
                     'route' => 'database-backups',
                     'icon' => 'server',
+                    'librarian_only' => true,
                 ],
             ];
         }

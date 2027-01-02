@@ -12,12 +12,6 @@
     }
 
     $canSeeRoute = function (array $routeItem) use ($isLibrarian): bool {
-        $routeName = $routeItem['route'] ?? '';
-
-        if ($routeName === 'active-sessions' && ! $isLibrarian) {
-            return false;
-        }
-
         if (! empty($routeItem['librarian_only']) && ! $isLibrarian) {
             return false;
         }
